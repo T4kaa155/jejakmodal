@@ -16,6 +16,8 @@ export interface UserProfile {
   legalDocs: LegalDocs;
   createdAt: string;
   updatedAt: string;
+  targetPlafond?: number;
+  targetTenorMonths?: number;
 }
 
 export type TransactionType = "income" | "expense";
@@ -66,6 +68,11 @@ export interface ReadinessScore {
   breakdown: ScoreBreakdown;
   categoryLabel: "Belum Siap" | "Perlu Perbaikan" | "Siap Ajukan";
   calculatedAt: string;
+  loanTarget?: {
+  targetPlafond: number;
+  targetTenorMonths: number;
+  source: "input" | "profile";
+} | null;
 }
 
 export type KurBankName = "BRI" | "BNI" | "Bank Mandiri";
@@ -82,4 +89,9 @@ export interface KurSimulationResult {
   isSafe: boolean;                  // true jika cicilan <= 30% laba bersih
   maxSafePlafond: number;           // Plafon maksimal yang masih aman dicicil
   recommendation: string;           // Pesan singkat hasil simulasi
+}
+
+export interface LoanTargetInput {
+  targetPlafond?: number;
+  targetTenorMonths?: number;
 }

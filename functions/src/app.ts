@@ -232,15 +232,27 @@ router.post("/saveUserProfile", requireAuth, async (req: Request, res: Response)
 
     const userRef = db.collection("users").doc(uid);
     const existingSnap = await userRef.get();
-    const existingCreatedAt = existingSnap.exists
-      ? (existingSnap.data() as Partial<UserProfile>).createdAt
+    const existingData = existingSnap.exists
+      ? (existingSnap.data() as Partial<UserProfile>)
       : undefined;
 
     const nowIso = new Date().toISOString();
+    const targetPlafond = input.targetPlafond ?? existingData?.targetPlafond;
+    const targetTenorMonths =
+      input.targetTenorMonths ?? existingData?.targetTenorMonths;
+
     const profile: UserProfile = {
       uid,
-      ...input,
-      createdAt: existingCreatedAt ?? nowIso,
+      ownerName: input.ownerName,
+      businessName: input.businessName,
+      businessCategory: input.businessCategory,
+      startedAt: input.startedAt,
+      hasSeparateAccount: input.hasSeparateAccount,
+      hasBusinessQris: input.hasBusinessQris,
+      legalDocs: input.legalDocs,
+      ...(targetPlafond !== undefined ? { targetPlafond } : {}),
+      ...(targetTenorMonths !== undefined ? { targetTenorMonths } : {}),
+      createdAt: existingData?.createdAt ?? nowIso,
       updatedAt: nowIso,
     };
 
@@ -429,14 +441,13 @@ router.post("/getDashboardSummary", requireAuth, handleGetDashboard);
 router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => {
   try {
     const uid = String(res.locals.uid);
-    const { targetPlafond, tenorMonths, bankName } = validateInput(
+    const { targetPlafond, tenorMonths, bankName, saveAsTarget } = validateInput(
       simulateKurSchema,
       req.body ?? {}
     );
 
-    const summariesSnap = await db
-      .collection("users")
-      .doc(uid)
+    const userRef = db.collection("users").doc(uid);
+    const summariesSnap = await userRef
       .collection("monthly_summaries")
       .orderBy("monthKey", "desc")
       .limit(6)
@@ -453,6 +464,32 @@ router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => 
       avgNetProfit,
       bankName
     );
+
+    if (saveAsTarget) {
+      const profileSnap = await userRef.get();
+      if (!profileSnap.exists) {
+        throw new ApiError(
+          400,
+          "INVALID_ARGUMENT",
+          "Lengkapi profil usaha terlebih dahulu sebelum menyimpan target pinjaman."
+        );
+      }
+
+      await userRef.update({
+        targetPlafond,
+        targetTenorMonths: tenorMonths,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const { latestScore } = await recalculateUserFinancials(uid);
+      res.json({
+        ...result,
+        savedAsTarget: true,
+        latestScore,
+      });
+      return;
+    }
+
     res.json(result);
   } catch (err) {
     handleError(res, err);

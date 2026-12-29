@@ -1,4 +1,5 @@
 import {
+  LoanTargetInput,
   MonthlySummary,
   ReadinessScore,
   ScoreBreakdown,
@@ -15,6 +16,41 @@ const MAX_SCORE = {
   legality: 15,
   repayment: 20,
 };
+
+type ResolvedLoanTarget = {
+  targetPlafond: number;
+  targetTenorMonths: number;
+  source: "input" | "profile";
+};
+
+function resolveLoanTarget(
+  profile: UserProfile,
+  targetInput?: LoanTargetInput
+): ResolvedLoanTarget | null {
+  if (
+    targetInput?.targetPlafond !== undefined &&
+    targetInput?.targetTenorMonths !== undefined
+  ) {
+    return {
+      targetPlafond: targetInput.targetPlafond,
+      targetTenorMonths: targetInput.targetTenorMonths,
+      source: "input",
+    };
+  }
+
+  if (
+    profile.targetPlafond !== undefined &&
+    profile.targetTenorMonths !== undefined
+  ) {
+    return {
+      targetPlafond: profile.targetPlafond,
+      targetTenorMonths: profile.targetTenorMonths,
+      source: "profile",
+    };
+  }
+
+  return null;
+}
 
 function scoreStability(summaries: MonthlySummary[]): number {
   const recent = summaries.slice(-6);
@@ -35,7 +71,7 @@ function scoreStability(summaries: MonthlySummary[]): number {
     }
   }
 
-  if (maxDropRatio <= 0.15) return MAX_SCORE.stability; 
+  if (maxDropRatio <= 0.15) return MAX_SCORE.stability;
   if (maxDropRatio <= 0.30) return 14;
   return 6;
 }
@@ -59,9 +95,9 @@ function scoreTrend(summaries: MonthlySummary[]): number {
   }
 
   const growthRatio = (avgNewer - avgOlder) / avgOlder;
-  if (growthRatio > 0.05) return MAX_SCORE.trend; 
-  if (growthRatio >= -0.05) return 10;            
-  return 4;                                       
+  if (growthRatio > 0.05) return MAX_SCORE.trend;
+  if (growthRatio >= -0.05) return 10;
+  return 4;
 }
 
 function scoreDigitalTrail(summaries: MonthlySummary[]): number {
@@ -72,9 +108,9 @@ function scoreDigitalTrail(summaries: MonthlySummary[]): number {
   if (totalIncome <= 0) return 0;
 
   const digitalRatio = totalDigital / totalIncome;
-  if (digitalRatio >= 0.40) return MAX_SCORE.digitalTrail; 
-  if (digitalRatio >= 0.20) return 10;                     
-  if (digitalRatio > 0) return 4;                          
+  if (digitalRatio >= 0.40) return MAX_SCORE.digitalTrail;
+  if (digitalRatio >= 0.20) return 10;
+  if (digitalRatio > 0) return 4;
   return 0;
 }
 
@@ -95,14 +131,20 @@ function getBusinessAgeMonths(startedAt: string): number {
   return Math.max(0, yearsDiff * 12 + monthsDiff);
 }
 
-function scoreLegality(profile: UserProfile, targetPlafond: number): number {
+function scoreLegality(
+  profile: UserProfile,
+  targetPlafond: number | null
+): number {
   let score = 0;
 
   if (getBusinessAgeMonths(profile.startedAt) >= 6) score += 5;
   if (profile.legalDocs.ktp) score += 2;
   if (profile.legalDocs.kk) score += 1;
   if (profile.legalDocs.skuOrNib) score += 5;
-  if (targetPlafond <= 50_000_000 || profile.legalDocs.npwp) {
+  if (
+    profile.legalDocs.npwp ||
+    (targetPlafond !== null && targetPlafond <= 50_000_000)
+  ) {
     score += 2;
   }
 
@@ -111,34 +153,36 @@ function scoreLegality(profile: UserProfile, targetPlafond: number): number {
 
 function scoreRepayment(
   summaries: MonthlySummary[],
-  targetPlafond: number,
-  tenorMonths: number
+  target: ResolvedLoanTarget | null
 ): number {
+  if (!target) return 0;
+
   const avgProfit = getAverageNetProfit(summaries, 6);
   if (avgProfit <= 0) return 0;
 
-  const sim = simulateKur(targetPlafond, tenorMonths, avgProfit);
+  const sim = simulateKur(target.targetPlafond, target.targetTenorMonths, avgProfit);
   const ratio = sim.installmentToProfitRatio;
 
-  if (ratio <= 0.20) return MAX_SCORE.repayment; 
-  if (ratio <= 0.30) return 15;                  
-  if (ratio <= 0.40) return 8;                   
-  return 0;                                      
+  if (ratio <= 0.20) return MAX_SCORE.repayment;
+  if (ratio <= 0.30) return 15;
+  if (ratio <= 0.40) return 8;
+  return 0;
 }
 
 export function calculateReadinessScore(
   profile: UserProfile,
   summaries: MonthlySummary[],
-  targetPlafond = 15_000_000, 
-  tenorMonths = 24            
+  targetInput?: LoanTargetInput
 ): ReadinessScore {
+  const resolvedTarget = resolveLoanTarget(profile, targetInput);
+
   const breakdown: ScoreBreakdown = {
     stability: scoreStability(summaries),
     trend: scoreTrend(summaries),
     digitalTrail: scoreDigitalTrail(summaries),
     separation: scoreSeparation(profile),
-    legality: scoreLegality(profile, targetPlafond),
-    repayment: scoreRepayment(summaries, targetPlafond, tenorMonths),
+    legality: scoreLegality(profile, resolvedTarget?.targetPlafond ?? null),
+    repayment: scoreRepayment(summaries, resolvedTarget),
   };
 
   const totalScore =
@@ -160,6 +204,7 @@ export function calculateReadinessScore(
     totalScore,
     breakdown,
     categoryLabel,
+    loanTarget: resolvedTarget,
     calculatedAt: new Date().toISOString(),
   };
 }

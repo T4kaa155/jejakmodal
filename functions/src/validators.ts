@@ -17,7 +17,25 @@ export const userProfileSchema = z.object({
     skuOrNib: z.boolean(),
     npwp: z.boolean(),
   }),
-});
+  targetPlafond: z
+    .number()
+    .min(1_000_000, "Target plafon minimal Rp1.000.000")
+    .max(100_000_000, "Target plafon KUR Mikro maksimal Rp100.000.000")
+    .optional(),
+  targetTenorMonths: z
+    .number()
+    .int("Target tenor harus bilangan bulat (bulan)")
+    .min(3, "Target tenor minimal 3 bulan")
+    .max(60, "Target tenor maksimal 60 bulan")
+    .optional(),
+})
+.refine(
+  (data) =>
+    (data.targetPlafond === undefined) ===
+    (data.targetTenorMonths === undefined),
+  "Target plafon dan target tenor wajib diisi berpasangan."
+);
+
 
 export const transactionInputSchema = z.object({
   date: z
@@ -61,6 +79,7 @@ export const simulateKurSchema = z.object({
     .min(3, "Tenor minimal 3 bulan")
     .max(60, "Tenor maksimal 60 bulan"),
     bankName: z.enum(["BRI", "BNI", "Bank Mandiri"]).optional(),
+    saveAsTarget: z.boolean().optional(),
 });
 
 export const updateTransactionSchema = z
