@@ -1,0 +1,165 @@
+import {
+  MonthlySummary,
+  ReadinessScore,
+  ScoreBreakdown,
+  UserProfile,
+} from "../types";
+import { getAverageNetProfit } from "./finance";
+import { simulateKur } from "./kur";
+
+const MAX_SCORE = {
+  stability: 20,
+  trend: 15,
+  digitalTrail: 15,
+  separation: 15,
+  legality: 15,
+  repayment: 20,
+};
+
+function scoreStability(summaries: MonthlySummary[]): number {
+  const recent = summaries.slice(-6);
+  if (recent.length < 2) {
+    return recent.length === 1 ? 8 : 0;
+  }
+
+  let maxDropRatio = 0;
+  for (let i = 1; i < recent.length; i++) {
+    const prevIncome = recent[i - 1].totalIncome;
+    const currIncome = recent[i].totalIncome;
+
+    if (prevIncome > 0 && currIncome < prevIncome) {
+      const dropRatio = (prevIncome - currIncome) / prevIncome;
+      if (dropRatio > maxDropRatio) {
+        maxDropRatio = dropRatio;
+      }
+    }
+  }
+
+  if (maxDropRatio <= 0.15) return MAX_SCORE.stability; 
+  if (maxDropRatio <= 0.30) return 14;
+  return 6;
+}
+
+function scoreTrend(summaries: MonthlySummary[]): number {
+  const recent = summaries.slice(-6);
+  if (recent.length < 2) {
+    return recent.length === 1 ? 6 : 0;
+  }
+
+  const mid = Math.floor(recent.length / 2);
+  const olderSlice = recent.slice(0, mid);
+  const newerSlice = recent.slice(mid);
+  const avgOlder =
+    olderSlice.reduce((sum, m) => sum + m.totalIncome, 0) / olderSlice.length;
+  const avgNewer =
+    newerSlice.reduce((sum, m) => sum + m.totalIncome, 0) / newerSlice.length;
+
+  if (avgOlder === 0) {
+    return avgNewer > 0 ? MAX_SCORE.trend : 0;
+  }
+
+  const growthRatio = (avgNewer - avgOlder) / avgOlder;
+  if (growthRatio > 0.05) return MAX_SCORE.trend; 
+  if (growthRatio >= -0.05) return 10;            
+  return 4;                                       
+}
+
+function scoreDigitalTrail(summaries: MonthlySummary[]): number {
+  const recent = summaries.slice(-6);
+  const totalIncome = recent.reduce((sum, m) => sum + m.totalIncome, 0);
+  const totalDigital = recent.reduce((sum, m) => sum + m.digitalIncome, 0);
+
+  if (totalIncome <= 0) return 0;
+
+  const digitalRatio = totalDigital / totalIncome;
+  if (digitalRatio >= 0.40) return MAX_SCORE.digitalTrail; 
+  if (digitalRatio >= 0.20) return 10;                     
+  if (digitalRatio > 0) return 4;                          
+  return 0;
+}
+
+function scoreSeparation(profile: UserProfile): number {
+  let score = 0;
+  if (profile.hasSeparateAccount) score += 8;
+  if (profile.hasBusinessQris) score += 7;
+  return score;
+}
+
+function getBusinessAgeMonths(startedAt: string): number {
+  const start = new Date(startedAt);
+  if (isNaN(start.getTime())) return 0;
+
+  const now = new Date();
+  const yearsDiff = now.getFullYear() - start.getFullYear();
+  const monthsDiff = now.getMonth() - start.getMonth();
+  return Math.max(0, yearsDiff * 12 + monthsDiff);
+}
+
+function scoreLegality(profile: UserProfile, targetPlafond: number): number {
+  let score = 0;
+
+  if (getBusinessAgeMonths(profile.startedAt) >= 6) score += 5;
+  if (profile.legalDocs.ktp) score += 2;
+  if (profile.legalDocs.kk) score += 1;
+  if (profile.legalDocs.skuOrNib) score += 5;
+  if (targetPlafond <= 50_000_000 || profile.legalDocs.npwp) {
+    score += 2;
+  }
+
+  return score;
+}
+
+function scoreRepayment(
+  summaries: MonthlySummary[],
+  targetPlafond: number,
+  tenorMonths: number
+): number {
+  const avgProfit = getAverageNetProfit(summaries, 6);
+  if (avgProfit <= 0) return 0;
+
+  const sim = simulateKur(targetPlafond, tenorMonths, avgProfit);
+  const ratio = sim.installmentToProfitRatio;
+
+  if (ratio <= 0.20) return MAX_SCORE.repayment; 
+  if (ratio <= 0.30) return 15;                  
+  if (ratio <= 0.40) return 8;                   
+  return 0;                                      
+}
+
+export function calculateReadinessScore(
+  profile: UserProfile,
+  summaries: MonthlySummary[],
+  targetPlafond = 15_000_000, 
+  tenorMonths = 24            
+): ReadinessScore {
+  const breakdown: ScoreBreakdown = {
+    stability: scoreStability(summaries),
+    trend: scoreTrend(summaries),
+    digitalTrail: scoreDigitalTrail(summaries),
+    separation: scoreSeparation(profile),
+    legality: scoreLegality(profile, targetPlafond),
+    repayment: scoreRepayment(summaries, targetPlafond, tenorMonths),
+  };
+
+  const totalScore =
+    breakdown.stability +
+    breakdown.trend +
+    breakdown.digitalTrail +
+    breakdown.separation +
+    breakdown.legality +
+    breakdown.repayment;
+
+  let categoryLabel: ReadinessScore["categoryLabel"] = "Belum Siap";
+  if (totalScore >= 75) {
+    categoryLabel = "Siap Ajukan";
+  } else if (totalScore >= 50) {
+    categoryLabel = "Perlu Perbaikan";
+  }
+
+  return {
+    totalScore,
+    breakdown,
+    categoryLabel,
+    calculatedAt: new Date().toISOString(),
+  };
+}

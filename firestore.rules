@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper: pastikan user sudah login & hanya akses datanya sendiri
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      // Profil usaha: boleh dibaca pemilik; ubah lewat API backend agar tervalidasi
+      allow read: if isOwner(userId);
+      allow write: if false;
+
+      // Transaksi: boleh dibaca pemilik; tambah/ubah lewat API backend
+      match /transactions/{txId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      // Rekap bulanan: hanya boleh dibaca pemilik (anti manipulasi dari aplikasi)
+      match /monthly_summaries/{monthKey} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
+      // Skor Kesiapan Modal: hanya boleh dibaca pemilik, dihitung eksklusif oleh backend
+      match /readiness_scores/{scoreId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+    }
+
+    // Tolak semua akses ke koleksi lain yang tidak terdaftar
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,98 @@
+import { z } from "zod";
+
+const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+export const userProfileSchema = z.object({
+  ownerName: z.string().min(2, "Nama pemilik minimal 2 karakter"),
+  businessName: z.string().min(2, "Nama usaha minimal 2 karakter"),
+  businessCategory: z.string().min(2, "Kategori usaha wajib diisi"),
+  startedAt: z
+    .string()
+    .regex(dateRegex, "Format tanggal mulai usaha harus YYYY-MM-DD"),
+  hasSeparateAccount: z.boolean(),
+  hasBusinessQris: z.boolean(),
+  legalDocs: z.object({
+    ktp: z.boolean(),
+    kk: z.boolean(),
+    skuOrNib: z.boolean(),
+    npwp: z.boolean(),
+  }),
+});
+
+export const transactionInputSchema = z.object({
+  date: z
+    .string()
+    .regex(dateRegex, "Format tanggal transaksi harus YYYY-MM-DD"),
+  type: z.enum(["income", "expense"]),
+  amount: z
+    .number()
+    .positive("Nominal transaksi harus lebih dari 0")
+    .max(1_000_000_000, "Nominal terlalu besar, cek kembali input"),
+  category: z.string().min(1, "Kategori transaksi wajib diisi"),
+  description: z.string().max(300).default(""),
+  channel: z.enum(["cash", "qris", "transfer"]),
+  sourceType: z.enum(["receipt_img", "wa_chat_txt", "qris_mutation", "manual"]),
+  sourceId: z.string().optional(),
+  confidence: z.number().min(0).max(1).default(1),
+  status: z.enum(["draft", "confirmed"]).default("confirmed"),
+});
+
+export const addTransactionsSchema = z.object({
+  transactions: z
+    .array(transactionInputSchema)
+    .min(1, "Minimal harus ada 1 transaksi")
+    .max(200, "Maksimal 200 transaksi per pengiriman"),
+});
+
+export const confirmTransactionsSchema = z.object({
+  transactionIds: z
+    .array(z.string().min(1))
+    .min(1, "Pilih minimal 1 transaksi untuk dikonfirmasi"),
+});
+
+export const simulateKurSchema = z.object({
+  targetPlafond: z
+    .number()
+    .min(1_000_000, "Plafon minimal Rp1.000.000")
+    .max(100_000_000, "Plafon KUR Mikro maksimal Rp100.000.000"),
+  tenorMonths: z
+    .number()
+    .int("Tenor harus bilangan bulat (bulan)")
+    .min(3, "Tenor minimal 3 bulan")
+    .max(60, "Tenor maksimal 60 bulan"),
+    bankName: z.enum(["BRI", "BNI", "Bank Mandiri"]).optional(),
+});
+
+export const updateTransactionSchema = z
+  .object({
+    transactionId: z.string().min(1, "ID transaksi wajib diisi"),
+    date: z
+      .string()
+      .regex(dateRegex, "Format tanggal transaksi harus YYYY-MM-DD")
+      .optional(),
+    type: z.enum(["income", "expense"]).optional(),
+    amount: z
+      .number()
+      .positive("Nominal transaksi harus lebih dari 0")
+      .max(1_000_000_000, "Nominal terlalu besar, cek kembali input")
+      .optional(),
+    category: z.string().min(1, "Kategori transaksi wajib diisi").optional(),
+    description: z.string().max(300).optional(),
+    channel: z.enum(["cash", "qris", "transfer"]).optional(),
+    status: z.enum(["draft", "confirmed"]).optional(),
+  })
+  .refine(
+    (data) =>
+      data.date !== undefined ||
+      data.type !== undefined ||
+      data.amount !== undefined ||
+      data.category !== undefined ||
+      data.description !== undefined ||
+      data.channel !== undefined ||
+      data.status !== undefined,
+    "Minimal harus ada satu kolom transaksi yang diubah."
+  );
+
+export const deleteTransactionSchema = z.object({
+  transactionId: z.string().min(1, "ID transaksi wajib diisi"),
+});
