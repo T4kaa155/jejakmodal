@@ -1,37 +1,55 @@
-# Kontrak API Backend — JejakModal
+# Kontrak API Backend — JejakModal (Live Vercel)
 
 Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
 
 ## Informasi Umum
-- **Project ID:** `jejakmodal-mvp`
-- **Tipe API:** Firebase Cloud Functions v2 (`onCall` / `httpsCallable`)
-- **Region:** `asia-southeast2` (Jakarta)
-- **Autentikasi:** Wajib login Firebase Auth (semua API menolak request tanpa token login dengan error `unauthenticated`)
-- **Emulator Lokal (saat development):**
-  - UI Dashboard: `http://127.0.0.1:4000`
-  - Auth: `127.0.0.1:9099`
-  - Functions: `127.0.0.1:5001`
-  - Firestore: `127.0.0.1:8080`
-- **Kode Error Umum:**
-  - `unauthenticated` — user belum login
-  - `invalid-argument` — input tidak lolos validasi Zod (pesan detail ada di `error.message`)
-  - `not-found` — `transactionId` tidak ditemukan
+- **Base URL (Production):** `https://jejakmodal-backend-wq7h-alpha.vercel.app` *(semua endpoint juga tersedia dengan awalan `/api/`, misal `/api/health`)*
+- **Project Firebase:** `jejakmodal-mvp` (Auth & Firestore online, paket Spark)
+- **Format Data:** `application/json` (`Content-Type: application/json`)
+- **CORS:** Aktif untuk semua origin (siap dipakai web maupun mobile)
+- **Autentikasi:** Wajib login lewat **Firebase Authentication**, lalu kirim ID Token di header pada setiap request (kecuali `/health`):
+  ```http
+  Authorization: Bearer FIREBASE_ID_TOKEN
+  ```
+- **Format & Kode Error Standar:**
+  ```json
+  {
+    "error": {
+      "status": "KODE_ERROR",
+      "message": "Penjelasan error"
+    }
+  }
+  ```
+  - `401` (`UNAUTHENTICATED`) — header token tidak ada, tidak valid, atau kedaluwarsa
+  - `400` (`INVALID_ARGUMENT`) — input tidak lolos validasi Zod atau JSON body rusak
+  - `404` (`NOT_FOUND`) — `transactionId` tidak ditemukan atau endpoint salah
+  - `500` (`INTERNAL`) — kesalahan internal server
+
+### Cek Status Server (Tanpa Login)
+- **`GET /health`** (atau **`GET /`**)
+  ```json
+  {
+    "status": "ok",
+    "service": "JejakModal Backend API",
+    "timestamp": "2026-12-29T04:44:00.000Z"
+  }
+  ```
 
 ---
 
 ## Bagian 1 — Untuk Frontend (Fawwaz)
 
 ### A. Akses Baca Langsung ke Firestore (Read-Only)
-Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplikasi** (`allow write: if false`). Semua tambah/ubah/hapus data wajib lewat Cloud Functions di bawah. Untuk **membaca** list data milik user yang sedang login, aplikasi boleh baca langsung:
+Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplikasi** (`allow write: if false`). Semua tambah, ubah, dan hapus data wajib melalui REST API Vercel di bawah. Untuk **membaca** data milik user yang sedang login, aplikasi tetap boleh membaca langsung dari Firestore SDK:
 - `users/{uid}` — profil usaha
-- `users/{uid}/transactions` — daftar seluruh transaksi (untuk Halaman Transaksi & filter `status == "draft"`)
+- `users/{uid}/transactions` — daftar transaksi (untuk Halaman Transaksi & filter `status == "draft"`)
 - `users/{uid}/monthly_summaries/{YYYY-MM}` — rekap bulanan
 - `users/{uid}/readiness_scores/latest` — Skor Kesiapan Modal terbaru
 
-### B. Daftar 7 Cloud Functions (`onCall`)
+### B. Daftar 7 Endpoint REST API
 
-#### 1. `saveUserProfile` — Simpan/ubah profil & checklist dokumen legal
-**Request:**
+#### 1. `POST /saveUserProfile` — Simpan/ubah profil & checklist dokumen legal
+**Body:**
 ```json
 {
   "ownerName": "Bu Rina",
@@ -48,11 +66,11 @@ Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplik
   }
 }
 ```
-**Response:** `{ message, profile, latestScore }`
+**Response `200`:** `{ message, profile, latestScore }`
 
-#### 2. `getDashboardSummary` — Data ringkasan Dashboard, Laporan, & Skor
-**Request:** `{}` (kosong)
-**Response:**
+#### 2. `GET /getDashboardSummary` — Data Dashboard, Laporan, & Skor *(juga mendukung `POST`)*
+**Body:** Tidak perlu (kosong).
+**Response `200`:**
 ```json
 {
   "profile": { "...": "UserProfile atau null jika belum onboarding" },
@@ -84,10 +102,10 @@ Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplik
   "pendingReviewCount": 1
 }
 ```
-*Catatan:* `summaries` berisi maksimal 12 bulan terakhir, terurut dari bulan **terlama ke terbaru** (siap dipakai grafik).
+*Catatan:* `summaries` berisi maksimal 12 bulan terakhir, terurut dari bulan **terlama ke terbaru** (siap langsung dipakai grafik).
 
-#### 3. `addTransactions` — Tambah transaksi (manual atau hasil AI)
-**Request:**
+#### 3. `POST /addTransactions` — Tambah transaksi (manual atau hasil AI)
+**Body:**
 ```json
 {
   "transactions": [
@@ -105,21 +123,21 @@ Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplik
   ]
 }
 ```
-**Response:** `{ message, addedCount, duplicateCount, transactions, latestScore }`
+**Response `200`:** `{ message, addedCount, duplicateCount, transactions, latestScore }`
 *(Jika tidak ada transaksi berstatus `confirmed` yang ditambahkan, `latestScore` bernilai `null`.)*
 
-#### 4. `confirmTransactions` — Konfirmasi transaksi `draft` setelah dicek user
-**Request:**
+#### 4. `POST /confirmTransactions` — Konfirmasi transaksi `draft` setelah dicek user
+**Body:**
 ```json
 {
   "transactionIds": ["id_tx_1", "id_tx_2"]
 }
 ```
-**Response:** `{ message, confirmedCount, summariesCount, latestScore }`
-*(Otomatis mengubah `status` ke `"confirmed"`, mereset `needsReview` & `isDuplicate` jadi `false`, lalu menghitung ulang rekap bulanan dan skor.)*
+**Response `200`:** `{ message, confirmedCount, summariesCount, latestScore }`
+*(Otomatis mengubah `status` ke `"confirmed"`, mereset `needsReview` & `isDuplicate` ke `false`, lalu menghitung ulang rekap bulanan dan skor.)*
 
-#### 5. `updateTransaction` — Edit detail satu transaksi
-Kirim `transactionId` + minimal 1 kolom yang ingin diubah (`date`, `type`, `amount`, `category`, `description`, `channel`, atau `status`):
+#### 5. `POST /updateTransaction` — Edit detail satu transaksi
+Kirim `transactionId` + minimal 1 kolom yang diubah (`date`, `type`, `amount`, `category`, `description`, `channel`, atau `status`):
 ```json
 {
   "transactionId": "id_tx_1",
@@ -128,20 +146,20 @@ Kirim `transactionId` + minimal 1 kolom yang ingin diubah (`date`, `type`, `amou
   "status": "confirmed"
 }
 ```
-**Response:** `{ message, transaction, summariesCount, latestScore }`
+**Response `200`:** `{ message, transaction, summariesCount, latestScore }`
 
-#### 6. `deleteTransaction` — Hapus satu transaksi (misal duplikat WA vs QRIS)
-**Request:**
+#### 6. `POST /deleteTransaction` — Hapus satu transaksi (misal duplikat WA vs QRIS)
+**Body:**
 ```json
 {
   "transactionId": "id_tx_1"
 }
 ```
-**Response:** `{ message, deletedId, summariesCount, latestScore }`
+**Response `200`:** `{ message, deletedId, summariesCount, latestScore }`
 *(Rekap bulan yang menjadi kosong otomatis ikut dibersihkan.)*
 
-#### 7. `simulateKur` — Simulasi cicilan KUR berdasarkan rata-rata laba bersih 6 bulan
-**Request:**
+#### 7. `POST /simulateKur` — Simulasi cicilan KUR (basis rata-rata laba bersih 6 bulan)
+**Body:**
 ```json
 {
   "targetPlafond": 15000000,
@@ -151,7 +169,7 @@ Kirim `transactionId` + minimal 1 kolom yang ingin diubah (`date`, `type`, `amou
 ```
 *Aturan input:* `targetPlafond` Rp1.000.000 – Rp100.000.000 | `tenorMonths` 3 – 60 (bilangan bulat) | `bankName` opsional (`"BRI"`, `"BNI"`, atau `"Bank Mandiri"`).
 
-**Response:**
+**Response `200`:**
 ```json
 {
   "targetPlafond": 15000000,
@@ -168,7 +186,7 @@ Kirim `transactionId` + minimal 1 kolom yang ingin diubah (`date`, `type`, `amou
 }
 ```
 
-### C. Bobot Maksimal `ScoreBreakdown` (untuk Tampilan Grafik Skor)
+### C. Bobot Maksimal `ScoreBreakdown`
 - `stability`: maks **20**
 - `trend`: maks **15**
 - `digitalTrail`: maks **15**
@@ -177,11 +195,24 @@ Kirim `transactionId` + minimal 1 kolom yang ingin diubah (`date`, `type`, `amou
 - `repayment`: maks **20**
 - **Kategori (`categoryLabel`):** `0–49` = `"Belum Siap"` | `50–74` = `"Perlu Perbaikan"` | `75–100` = `"Siap Ajukan"`
 
+### D. Contoh Panggilan Cepat (`fetch`)
+```javascript
+const idToken = await firebaseUser.getIdToken();
+const res = await fetch(
+  "[https://jejakmodal-backend-wq7h-alpha.vercel.app/getDashboardSummary](https://jejakmodal-backend-wq7h-alpha.vercel.app/getDashboardSummary)",
+  {
+    method: "GET",
+    headers: { Authorization: `Bearer \${idToken}` },
+  }
+);
+const data = await res.json();
+```
+
 ---
 
 ## Bagian 2 — Untuk AI Developer (Amir)
 
-Output hasil ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim ke API **`addTransactions`** dengan format array `transactions` (1–200 item per kirim):
+Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addTransactions`** dengan array `transactions` (1–200 item per kirim):
 
 | Field | Tipe | Wajib | Aturan / Nilai yang Diterima |
 |---|---|---|---|
@@ -197,6 +228,6 @@ Output hasil ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim ke API **`add
 | `status` | `string` | Tidak | `"draft"` atau `"confirmed"` |
 
 ### Aturan Penting untuk Hasil AI
-1. **Jika hasil ekstraksi kurang yakin (`confidence` di bawah `0.85`):** kirim dengan **`status: "draft"`** supaya tidak langsung masuk omzet sebelum dicek user. Backend juga akan otomatis memberi penanda `needsReview: true`.
-2. **Deteksi Duplikat Otomatis:** Backend mengecek transaksi dari **`sourceType` berbeda** dengan tanggal berselisih maksimal 1 hari dan nominal berselisih maksimal 1%. Jika terindikasi ganda, backend otomatis menahannya sebagai `status: "draft"`, `isDuplicate: true`, dan `needsReview: true`.
-3. **Skor & Kalkulasi:** AI **tidak perlu** menghitung total omzet, laba, skor kesiapan modal, atau cicilan KUR — semua dihitung deterministik oleh backend setelah transaksi dikonfirmasi.
+1. **Confidence di bawah `0.85`:** kirim dengan **`status: "draft"`** agar tidak langsung masuk omzet sebelum dicek user. Backend otomatis memberi tanda `needsReview: true`.
+2. **Deteksi Duplikat Otomatis:** Backend mengecek transaksi dari **`sourceType` berbeda** dengan selisih tanggal maksimal 1 hari dan selisih nominal maksimal 1%. Jika terindikasi ganda, otomatis ditahan sebagai `status: "draft"`, `isDuplicate: true`, dan `needsReview: true`.
+3. **Skor & Kalkulasi:** AI **tidak perlu** menghitung omzet, laba, skor kesiapan modal, atau cicilan KUR — semuanya dihitung deterministik oleh backend.
