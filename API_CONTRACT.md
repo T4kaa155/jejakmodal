@@ -231,3 +231,10 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 1. **Confidence di bawah `0.85`:** kirim dengan **`status: "draft"`** agar tidak langsung masuk omzet sebelum dicek user. Backend otomatis memberi tanda `needsReview: true`.
 2. **Deteksi Duplikat Otomatis:** Backend mengecek transaksi dari **`sourceType` berbeda** dengan selisih tanggal maksimal 1 hari dan selisih nominal maksimal 1%. Jika terindikasi ganda, otomatis ditahan sebagai `status: "draft"`, `isDuplicate: true`, dan `needsReview: true`.
 3. **Skor & Kalkulasi:** AI **tidak perlu** menghitung omzet, laba, skor kesiapan modal, atau cicilan KUR — semuanya dihitung deterministik oleh backend.
+
+## Pembaruan Final (Freeze MVP — 30 Des 2026)
+- **`POST /saveUserProfile`**: menerima field opsional berpasangan `targetPlafond` (`1000000–100000000`) dan `targetTenorMonths` (`3–60`). Jika tidak dikirim saat edit profil, target lama tetap dipertahankan.
+- **`POST /addTransactions`**: transaksi dengan `confidence < 0.85` otomatis dipaksa `status: "draft"` dan `needsReview: true` di server (menambah `lowConfidenceCount` di response).
+- **`GET /getDashboardSummary`**: response kini menyertakan `scoreHistory` (array snapshot bulanan `readiness_scores/{YYYY-MM}`, urut lama ke baru, maks 12 bulan) untuk grafik progres skor.
+- **`POST /simulateKur`**: menerima flag opsional `saveAsTarget: true` untuk menyimpan plafon & tenor ke profil user sekaligus mengembalikan `latestScore` terbaru (`loanTarget` berisi `{ targetPlafond, targetTenorMonths, source }` atau `null` jika belum diisi).
+- **`POST /deleteAccountData`** *(Endpoint ke-8)*: menghapus seluruh data user di Firestore (`profile`, `transactions`, `monthly_summaries`, `readiness_scores`). Kirim `{ "deleteAuthUser": true }` jika ingin sekaligus menghapus akun Firebase Auth.

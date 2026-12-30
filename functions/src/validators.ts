@@ -115,3 +115,7 @@ export const updateTransactionSchema = z
 export const deleteTransactionSchema = z.object({
   transactionId: z.string().min(1, "ID transaksi wajib diisi"),
 });
+
+export const deleteAccountDataSchema = z.object({
+  deleteAuthUser: z.boolean().optional(),
+});

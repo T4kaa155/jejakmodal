@@ -2,7 +2,7 @@ import cors from "cors";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { CollectionReference, getFirestore } from "firebase-admin/firestore";
 import {
   MonthlySummary,
   ReadinessScore,
@@ -19,6 +19,7 @@ import { calculateReadinessScore } from "./services/scoring";
 import {
   addTransactionsSchema,
   confirmTransactionsSchema,
+  deleteAccountDataSchema,
   deleteTransactionSchema,
   simulateKurSchema,
   updateTransactionSchema,
@@ -92,6 +93,40 @@ function validateInput<T>(
   return result.data;
 }
 
+function getCurrentMonthKeyWib(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  return `${year}-${month}`;
+}
+
+async function deleteCollectionDocs(
+  collectionRef: CollectionReference
+): Promise<number> {
+  let deletedTotal = 0;
+  const batchSize = 400;
+
+  while (true) {
+    const snap = await collectionRef.limit(batchSize).get();
+    if (snap.empty) break;
+
+    const batch = db.batch();
+    for (const doc of snap.docs) {
+      batch.delete(doc.ref);
+    }
+    await batch.commit();
+    deletedTotal += snap.size;
+
+    if (snap.size < batchSize) break;
+  }
+
+  return deletedTotal;
+}
+
 async function requireAuth(
   req: Request,
   res: Response,
@@ -136,9 +171,10 @@ async function recalculateUserFinancials(uid: string): Promise<{
 }> {
   const userRef = db.collection("users").doc(uid);
 
-  const [txSnap, existingSummariesSnap] = await Promise.all([
+  const [txSnap, existingSummariesSnap, profileSnap] = await Promise.all([
     userRef.collection("transactions").get(),
     userRef.collection("monthly_summaries").get(),
+    userRef.get(),
   ]);
 
   const allTxs: Transaction[] = txSnap.docs.map((doc) => ({
@@ -167,12 +203,18 @@ async function recalculateUserFinancials(uid: string): Promise<{
   }
 
   let latestScore: ReadinessScore | null = null;
-  const profileSnap = await userRef.get();
   if (profileSnap.exists) {
     const profile = profileSnap.data() as UserProfile;
+    const currentMonthKey = getCurrentMonthKeyWib();
     latestScore = calculateReadinessScore(profile, summaries);
+
     const scoreRef = userRef.collection("readiness_scores").doc("latest");
+    const historyRef = userRef
+      .collection("readiness_scores")
+      .doc(currentMonthKey);
+
     batch.set(scoreRef, latestScore);
+    batch.set(historyRef, { ...latestScore, monthKey: currentMonthKey });
     hasWrites = true;
   }
 
@@ -186,7 +228,6 @@ async function recalculateUserFinancials(uid: string): Promise<{
 export const app = express();
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: "2mb" }));
-
 app.use(
   (
     err: Error & { type?: string },
@@ -287,9 +328,11 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
     const batch = db.batch();
     const savedTxs: Transaction[] = [];
     let duplicateCount = 0;
+    let lowConfidenceCount = 0;
     let shouldRecalculate = false;
 
     for (const tx of transactions) {
+      const confidence = tx.confidence ?? 1;
       const candidate: Transaction = {
         date: tx.date,
         monthKey: tx.date.slice(0, 7),
@@ -300,7 +343,7 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
         channel: tx.channel,
         sourceType: tx.sourceType,
         ...(tx.sourceId ? { sourceId: tx.sourceId } : {}),
-        confidence: tx.confidence,
+        confidence,
         needsReview: false,
         isDuplicate: false,
         status: tx.status,
@@ -309,10 +352,13 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
 
       const dupCheck = detectDuplicateTransaction(candidate, existingTxs);
       const isDuplicate = dupCheck.isDuplicate;
-      if (isDuplicate) duplicateCount++;
+      const isLowConfidence = confidence < 0.85;
 
-      const finalStatus = isDuplicate ? "draft" : tx.status;
-      const needsReview = isDuplicate || tx.confidence < 0.85;
+      if (isDuplicate) duplicateCount++;
+      if (isLowConfidence) lowConfidenceCount++;
+
+      const needsReview = isDuplicate || isLowConfidence;
+      const finalStatus = needsReview ? "draft" : tx.status;
       if (finalStatus === "confirmed") shouldRecalculate = true;
 
       const newDocRef = txCollection.doc();
@@ -339,9 +385,10 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
     }
 
     res.json({
-      message: `${savedTxs.length} transaksi tersimpan (${duplicateCount} terindikasi ganda).`,
+      message: `${savedTxs.length} transaksi tersimpan (${duplicateCount} terindikasi ganda, ${lowConfidenceCount} perlu dicek ulang).`,
       addedCount: savedTxs.length,
       duplicateCount,
+      lowConfidenceCount,
       transactions: savedTxs,
       latestScore,
     });
@@ -405,29 +452,44 @@ async function handleGetDashboard(req: Request, res: Response): Promise<void> {
     const uid = String(res.locals.uid);
     const userRef = db.collection("users").doc(uid);
 
-    const [profileSnap, summariesSnap, scoreSnap, draftSnap] = await Promise.all([
-      userRef.get(),
-      userRef
-        .collection("monthly_summaries")
-        .orderBy("monthKey", "desc")
-        .limit(12)
-        .get(),
-      userRef.collection("readiness_scores").doc("latest").get(),
-      userRef.collection("transactions").where("status", "==", "draft").get(),
-    ]);
+    const [profileSnap, summariesSnap, scoresSnap, draftSnap] =
+      await Promise.all([
+        userRef.get(),
+        userRef
+          .collection("monthly_summaries")
+          .orderBy("monthKey", "desc")
+          .limit(12)
+          .get(),
+        userRef.collection("readiness_scores").get(),
+        userRef.collection("transactions").where("status", "==", "draft").get(),
+      ]);
 
-    const profile = profileSnap.exists ? (profileSnap.data() as UserProfile) : null;
+    const profile = profileSnap.exists
+      ? (profileSnap.data() as UserProfile)
+      : null;
     const summaries: MonthlySummary[] = summariesSnap.docs
       .map((doc) => doc.data() as MonthlySummary)
       .reverse();
-    const latestScore = scoreSnap.exists
-      ? (scoreSnap.data() as ReadinessScore)
+
+    const latestDoc = scoresSnap.docs.find((doc) => doc.id === "latest");
+    const latestScore = latestDoc
+      ? (latestDoc.data() as ReadinessScore)
       : null;
+
+    const scoreHistory: ReadinessScore[] = scoresSnap.docs
+      .filter((doc) => doc.id !== "latest")
+      .map((doc) => ({
+        ...(doc.data() as ReadinessScore),
+        monthKey: doc.id,
+      }))
+      .sort((a, b) => (a.monthKey ?? "").localeCompare(b.monthKey ?? ""))
+      .slice(-12);
 
     res.json({
       profile,
       summaries,
       latestScore,
+      scoreHistory,
       pendingReviewCount: draftSnap.size,
     });
   } catch (err) {
@@ -437,7 +499,6 @@ async function handleGetDashboard(req: Request, res: Response): Promise<void> {
 
 router.get("/getDashboardSummary", requireAuth, handleGetDashboard);
 router.post("/getDashboardSummary", requireAuth, handleGetDashboard);
-
 router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => {
   try {
     const uid = String(res.locals.uid);
@@ -586,9 +647,57 @@ router.post("/deleteTransaction", requireAuth, async (req: Request, res: Respons
   }
 });
 
+router.post(
+  "/deleteAccountData",
+  requireAuth,
+  async (req: Request, res: Response) => {
+    try {
+      const uid = String(res.locals.uid);
+      const { deleteAuthUser } = validateInput(
+        deleteAccountDataSchema,
+        req.body ?? {}
+      );
+
+      const userRef = db.collection("users").doc(uid);
+      const [deletedTransactions, deletedSummaries, deletedScores] =
+        await Promise.all([
+          deleteCollectionDocs(userRef.collection("transactions")),
+          deleteCollectionDocs(userRef.collection("monthly_summaries")),
+          deleteCollectionDocs(userRef.collection("readiness_scores")),
+        ]);
+
+      const profileSnap = await userRef.get();
+      const deletedProfile = profileSnap.exists;
+      if (deletedProfile) {
+        await userRef.delete();
+      }
+
+      let authDeleted = false;
+      if (deleteAuthUser) {
+        await getAuth().deleteUser(uid);
+        authDeleted = true;
+      }
+
+      res.json({
+        message: authDeleted
+          ? "Seluruh data dan akun pengguna berhasil dihapus."
+          : "Seluruh data pengguna di database berhasil dihapus.",
+        deleted: {
+          profile: deletedProfile,
+          transactions: deletedTransactions,
+          monthlySummaries: deletedSummaries,
+          readinessScores: deletedScores,
+          authUser: authDeleted,
+        },
+      });
+    } catch (err) {
+      handleError(res, err);
+    }
+  }
+);
+
 app.use("/", router);
 app.use("/api", router);
-
 app.use((_req: Request, res: Response) => {
   res.status(404).json({
     error: { status: "NOT_FOUND", message: "Endpoint tidak ditemukan." },

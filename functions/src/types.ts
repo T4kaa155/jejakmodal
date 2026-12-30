@@ -68,6 +68,7 @@ export interface ReadinessScore {
   breakdown: ScoreBreakdown;
   categoryLabel: "Belum Siap" | "Perlu Perbaikan" | "Siap Ajukan";
   calculatedAt: string;
+  monthKey?: string;
   loanTarget?: {
   targetPlafond: number;
   targetTenorMonths: number;
@@ -82,13 +83,13 @@ export interface KurSimulationResult {
   tenorMonths: number;
   bankName?: KurBankName;
   productName: "KUR Super Mikro" | "KUR Mikro" | "Di atas batas KUR Mikro";
-  annualInterestRate: number;       // 0.03 (3%) atau 0.06 (6%)
-  monthlyInstallment: number;       // Cicilan per bulan
-  averageNetProfit: number;         // Rata-rata laba bersih bulanan
-  installmentToProfitRatio: number; // Rasio cicilan terhadap laba (batas aman <= 0.30)
-  isSafe: boolean;                  // true jika cicilan <= 30% laba bersih
-  maxSafePlafond: number;           // Plafon maksimal yang masih aman dicicil
-  recommendation: string;           // Pesan singkat hasil simulasi
+  annualInterestRate: number;       
+  monthlyInstallment: number;       
+  averageNetProfit: number;         
+  installmentToProfitRatio: number; 
+  isSafe: boolean;                  
+  maxSafePlafond: number;           
+  recommendation: string;           
 }
 
 export interface LoanTargetInput {

@@ -74,7 +74,7 @@ async function apiRequest(method, path, body, idToken) {
 async function main() {
   console.log(`Menguji server online: ${BASE_URL}\n`);
 
-  console.log("1. Tes Server Hidup");
+  console.log("1. Tes Server Hidup & Keamanan");
   const health = await apiRequest("GET", "/health", null, null);
   check(
     "GET /health merespons 200 status ok",
@@ -82,7 +82,6 @@ async function main() {
     JSON.stringify(health)
   );
 
-  console.log("\n2. Tes Keamanan Tanpa Login");
   const noAuth = await apiRequest("GET", "/getDashboardSummary", null, null);
   check(
     "GET /getDashboardSummary menolak tanpa token (401 UNAUTHENTICATED)",
@@ -90,18 +89,18 @@ async function main() {
     JSON.stringify(noAuth)
   );
 
-  const { idToken, uid } = await createOnlineUser();
-  const createdTxIds = [];
+  const { idToken } = await createOnlineUser();
+  let authAlreadyDeleted = false;
 
   try {
-    console.log("\n3. Tes Validasi Zod Online");
+    console.log("\n2. Tes Validasi Zod");
     const badTx = await apiRequest(
       "POST",
       "/addTransactions",
       {
         transactions: [
           {
-            date: "29-12-2026",
+            date: "30-12-2026",
             type: "income",
             amount: -1000,
             category: "Penjualan",
@@ -118,7 +117,7 @@ async function main() {
       JSON.stringify(badTx)
     );
 
-    console.log("\n4. Tes Simpan Profil, Transaksi, & Duplikat (Firestore Online)");
+    console.log("\n3. Tes Profil Tanpa Target Default Statis");
     const prof = await apiRequest(
       "POST",
       "/saveUserProfile",
@@ -134,11 +133,14 @@ async function main() {
       idToken
     );
     check(
-      "POST /saveUserProfile menyimpan profil & menghitung skor",
-      prof.ok && prof.json.latestScore?.totalScore !== undefined,
+      "POST /saveUserProfile tanpa target -> loanTarget null & repayment 0",
+      prof.ok &&
+        prof.json.latestScore?.loanTarget === null &&
+        prof.json.latestScore?.breakdown?.repayment === 0,
       JSON.stringify(prof)
     );
 
+    console.log("\n4. Tes Duplikat & Paksa Draft Confidence < 0.85");
     const txRes = await apiRequest(
       "POST",
       "/addTransactions",
@@ -166,54 +168,108 @@ async function main() {
             confidence: 0.9,
             status: "confirmed",
           },
+          {
+            date: "2026-12-12",
+            type: "expense",
+            amount: 500000,
+            category: "Bahan Baku",
+            description: "Nota agak buram",
+            channel: "cash",
+            sourceType: "receipt_img",
+            confidence: 0.72,
+            status: "confirmed",
+          },
         ],
       },
       idToken
     );
-    for (const tx of txRes.json.transactions ?? []) {
-      if (tx.id) createdTxIds.push(tx.id);
-    }
+    const lowConfTx = (txRes.json.transactions ?? []).find(
+      (tx) => tx.sourceType === "receipt_img"
+    );
     check(
-      "POST /addTransactions menyimpan 2 tx & menahan 1 duplikat sebagai draft",
+      "POST /addTransactions menahan 1 duplikat & 1 confidence rendah sebagai draft",
       txRes.ok &&
-        txRes.json.addedCount === 2 &&
-        txRes.json.duplicateCount === 1,
+        txRes.json.addedCount === 3 &&
+        txRes.json.duplicateCount === 1 &&
+        txRes.json.lowConfidenceCount === 1 &&
+        lowConfTx?.status === "draft" &&
+        lowConfTx?.needsReview === true,
       JSON.stringify(txRes)
     );
 
+    console.log("\n5. Tes Dashboard & Riwayat Skor");
     const dash = await apiRequest("GET", "/getDashboardSummary", null, idToken);
     check(
-      "GET /getDashboardSummary mengembalikan omzet Rp4.000.000 & 1 pending",
+      "GET /getDashboardSummary -> omzet Rp4 jt, 2 pending, & scoreHistory ada",
       dash.ok &&
         dash.json.summaries?.[0]?.totalIncome === 4000000 &&
-        dash.json.pendingReviewCount === 1,
+        dash.json.pendingReviewCount === 2 &&
+        Array.isArray(dash.json.scoreHistory) &&
+        dash.json.scoreHistory.length >= 1,
       JSON.stringify(dash)
     );
 
-    console.log("\n5. Tes Simulasi KUR Online");
-    const kur = await apiRequest(
+    console.log("\n6. Tes Edit Transaksi & Simulasi KUR (saveAsTarget)");
+    const upd = await apiRequest(
       "POST",
-      "/simulateKur",
-      { targetPlafond: 10000000, tenorMonths: 12, bankName: "BRI" },
+      "/updateTransaction",
+      {
+        transactionId: lowConfTx?.id,
+        amount: 600000,
+        status: "confirmed",
+      },
       idToken
     );
     check(
-      "POST /simulateKur mengenali KUR Super Mikro (3%) & bankName BRI",
+      "POST /updateTransaction mengonfirmasi & mengubah nominal ke Rp600.000",
+      upd.ok &&
+        upd.json.transaction?.amount === 600000 &&
+        upd.json.transaction?.status === "confirmed",
+      JSON.stringify(upd)
+    );
+
+    const kur = await apiRequest(
+      "POST",
+      "/simulateKur",
+      {
+        targetPlafond: 10000000,
+        tenorMonths: 12,
+        bankName: "BRI",
+        saveAsTarget: true,
+      },
+      idToken
+    );
+    check(
+      "POST /simulateKur saveAsTarget menyimpan target & repayment > 0",
       kur.ok &&
         kur.json.productName === "KUR Super Mikro" &&
         kur.json.annualInterestRate === 0.03 &&
-        kur.json.bankName === "BRI",
+        kur.json.savedAsTarget === true &&
+        kur.json.latestScore?.loanTarget?.targetPlafond === 10000000 &&
+        kur.json.latestScore?.breakdown?.repayment > 0,
       JSON.stringify(kur)
     );
 
-    for (const id of createdTxIds) {
-      await apiRequest("POST", "/deleteTransaction", { transactionId: id }, idToken);
-    }
-  } finally {
-    await deleteOnlineUser(idToken);
-    console.log(
-      `\n[INFO] Akun uji Auth sudah dihapus otomatis. (Opsional: hapus dokumen users/${uid} di Firestore Console agar bersih.)`
+    console.log("\n7. Tes Hapus Total Data & Akun");
+    const delAll = await apiRequest(
+      "POST",
+      "/deleteAccountData",
+      { deleteAuthUser: true },
+      idToken
     );
+    authAlreadyDeleted = Boolean(delAll.ok && delAll.json.deleted?.authUser);
+    check(
+      "POST /deleteAccountData menghapus profil, 3 tx, & akun Auth",
+      delAll.ok &&
+        delAll.json.deleted?.profile === true &&
+        delAll.json.deleted?.transactions === 3 &&
+        authAlreadyDeleted,
+      JSON.stringify(delAll)
+    );
+  } finally {
+    if (!authAlreadyDeleted) {
+      await deleteOnlineUser(idToken);
+    }
   }
 
   console.log(`\nRINGKASAN ONLINE: ${passed} lulus, ${failed} gagal.`);
