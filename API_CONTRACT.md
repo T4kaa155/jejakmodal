@@ -252,7 +252,7 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 Bentuk request dan response tetap sama, kecuali satu kolom baru `duplicateOf`.
 - **Skor dan simulasi KUR** memakai maksimal 6 bulan yang **sudah selesai**. Bulan berjalan tidak ikut nilai stabilitas, tren, dan kemampuan bayar, tapi tetap ikut `digitalTrail`. Kalau baru ada data bulan berjalan, bulan itu yang dipakai. Bulan kosong di antara dua bulan yang ada datanya dihitung nol.
 - **`latestScore`** dihitung ulang saat `/getDashboardSummary` pertama kali dibuka di bulan baru. Jadi ambil skor dari endpoint ini, jangan langsung dari Firestore.
-- **Duplikat** kini juga mengecek nota, chat WA, dan mutasi yang dikirim ulang: file sama (`sourceId` sama), atau `sourceType`, tanggal, tipe, dan nominalnya sama dengan yang sudah tersimpan. Satu transaksi hanya bisa jadi pasangan satu kali per jenis sumber. Input `"manual"` tidak dibandingkan dengan sesama `"manual"`.
+- **Duplikat** kini juga mengecek nota, chat WA, dan mutasi yang dikirim ulang: file sama (`sourceId` sama), atau `sourceType`, tanggal, tipe, dan nominalnya sama dengan yang sudah tersimpan. Satu transaksi hanya bisa jadi pasangan satu kali per jenis sumber. Input `"manual"` tidak dibandingkan dengan sesama `"manual"`, dan catatan manual tunai tidak dianggap sama dengan pembayaran QRIS atau transfer.
 - **`duplicateOf`** (opsional) di transaksi yang ditahan berisi ID transaksi yang diduga sama, supaya user bisa membandingkan. Hilang setelah dikonfirmasi.
 - **Tanggal** transaksi dan `startedAt` harus benar-benar ada dan tidak boleh di masa depan (WIB). Kalau tidak, dibalas `400`, dan untuk `/addTransactions` seluruh kiriman ditolak.
 - **Satu versi API:** `index.ts` kini memakai kode yang sama dengan `app.ts`. Fungsi callable lama sudah tidak ada.
@@ -411,7 +411,7 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
   "finance": {
     "averageNetProfit": 3550000,
     "maxCustomerLoss": 0.1429,
-    "note": "Omzet menu ini baru turun kalau lebih dari 14% pembelinya berhenti beli."
+    "note": "Omzet produk ini baru turun kalau lebih dari 14% pembelinya berhenti beli."
   },
   "suggestion": "Naik 1.000 dulu, lalu bikin paket kantoran.",
   "confidenceLevel": "low",

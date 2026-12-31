@@ -42,6 +42,11 @@ test("tanggal dan bukti yang salah tetap ditahan", async () => {
   assert.deepEqual(transactions.map((t) => t.status), ["draft", "draft", "confirmed"]);
 });
 
+test("pemasukan tidak memakai kategori pengeluaran", async () => {
+  const { transactions: [tx] } = await catat("jual 20 kotak 500 ribu", [item({ category: "Operasional" })]);
+  assert.equal(tx.category, "Penjualan");
+});
+
 test("utang atau rencana dijelaskan kenapa tidak dicatat", async () => {
   const { transactions, warnings } = await catat("besok mau beli beras 100rb", []);
   assert.deepEqual(transactions, []);

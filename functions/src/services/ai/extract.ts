@@ -13,6 +13,7 @@ const MAX_TRANSACTIONS = 200;
 const REVIEW_THRESHOLD = 0.85;
 const UNCERTAIN = 0.5;
 const MAX_ITEMS_SHOWN = 5;
+const EXPENSE_CATEGORIES = new Set(["Bahan Baku", "Kemasan", "Operasional", "Gaji"]);
 
 export interface ExtractInput extends AiSource {
   /** manual: kalimat yang diketik pemilik usaha. */
@@ -255,6 +256,9 @@ export async function extractTransactions(
     let category = cutText(asText(item.category), 100) || "Lainnya";
     if (receipt?.type === "income") category = "Penjualan";
     else if (receipt && category === "Penjualan") category = "Lainnya";
+    else if (isManual && type === "income" && EXPENSE_CATEGORIES.has(category)) {
+      category = "Penjualan";
+    }
 
     const amount =
       typeof item.amount === "number" ? Math.round(item.amount) : NaN;

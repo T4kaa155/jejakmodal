@@ -66,7 +66,7 @@ export function compareRealSales(
   const warnings: string[] = [];
   if (idea.menuName && !useMenu && idea.type !== "new_menu") {
     warnings.push(
-      "Nama menunya jarang tertulis di catatan, jadi yang dibandingkan seluruh penjualan."
+      "Nama produknya jarang tertulis di catatan, jadi yang dibandingkan seluruh penjualan."
     );
   }
   const draftCount = income.filter(

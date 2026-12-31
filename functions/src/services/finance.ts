@@ -109,6 +109,10 @@ function isUndatedMatch(newTx: Transaction, tx: Transaction): boolean {
 function isCrossSourceMatch(newTx: Transaction, tx: Transaction): boolean {
   if (tx.isDuplicate || tx.sourceType === newTx.sourceType) return false;
 
+  // Cara bayar yang diketik user bisa dipercaya: tunai tidak mungkin ada di mutasi QRIS.
+  const isTyped = newTx.sourceType === "manual" || tx.sourceType === "manual";
+  if (isTyped && (newTx.channel === "cash") !== (tx.channel === "cash")) return false;
+
   const dayGap = Math.abs(
     new Date(newTx.date).getTime() - new Date(tx.date).getTime()
   );
@@ -231,13 +235,13 @@ export function calculateIdeaFinance(
     return {
       averageNetProfit,
       maxCustomerLoss,
-      note: `Omzet menu ini baru turun kalau lebih dari ${Math.round(maxCustomerLoss * 100)}% pembelinya berhenti beli.`,
+      note: `Omzet produk ini baru turun kalau lebih dari ${Math.round(maxCustomerLoss * 100)}% pembelinya berhenti beli.`,
     };
   }
   const extraBuyers = Math.ceil(((currentPrice - newPrice) * 100) / newPrice);
   return {
     averageNetProfit,
     maxCustomerLoss: null,
-    note: `Supaya omzet menu ini nggak turun, pembelinya perlu bertambah minimal ${extraBuyers}%.`,
+    note: `Supaya omzet produk ini nggak turun, pembelinya perlu bertambah minimal ${extraBuyers}%.`,
   };
 }

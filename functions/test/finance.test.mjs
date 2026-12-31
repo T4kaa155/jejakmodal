@@ -20,6 +20,14 @@ const profile = {
 const score = (months, current) => calculateReadinessScore(profile, months, undefined, current).breakdown;
 const juliDesember = [7.5, 8, 6.4, 7.2, 7.6, 7.8].map((jt, i) => month(`2026-${String(i + 7).padStart(2, "0")}`, jt * 1e6));
 
+test("penjualan tunai yang diketik bukan duplikat pembayaran QRIS", () => {
+  const catatan = (sourceType, channel) => ({ id: sourceType + channel, sourceType, channel, date: "2026-12-10", type: "income", amount: 64000, description: "", isDuplicate: false });
+  const qris = catatan("qris_mutation", "qris");
+  assert.equal(detectDuplicateTransaction(catatan("manual", "cash"), [qris]).isDuplicate, false);
+  assert.equal(detectDuplicateTransaction(qris, [catatan("manual", "cash")]).isDuplicate, false);
+  assert.equal(detectDuplicateTransaction(catatan("manual", "qris"), [qris]).isDuplicate, true);
+});
+
 test("satu penjualan kecil di awal bulan tidak menurunkan skor", () => {
   const sebelum = score(juliDesember, "2027-01");
   const sesudah = score([...juliDesember, month("2027-01", 300000)], "2027-01");
