@@ -289,3 +289,29 @@ test("saran ide disimpan, bisa diganti, dan dibuat ulang kalau personanya baru",
     globalThis.fetch = realFetch;
   }
 });
+
+test("cerita bulan ini memakai angka yang sama dengan dashboard", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  const answer = { headline: "Bulan yang ramai", story: "Penjualanmu jalan.", nextStep: "Lanjut catat." };
+  let calls = 0;
+  globalThis.fetch = (url, init) => {
+    if (!String(url).includes("generativelanguage")) return realFetch(url, init);
+    calls++;
+    return Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  };
+  try {
+    assert.equal((await api("/summarizeMonth")).json.error.status, "FAILED_PRECONDITION");
+    await api("/addTransactions", { transactions: [tx({ amount: 700000 }), tx({ type: "expense", amount: 200000 })] });
+    const first = await api("/summarizeMonth", { monthKey: "2026-11" });
+    const [bulan] = (await api("/getDashboardSummary")).json.summaries;
+    assert.deepEqual([first.status, first.json.headline, first.json.isReused], [200, answer.headline, false]);
+    assert.deepEqual([first.json.current.income, first.json.current.netProfit], [bulan.totalIncome, bulan.netProfit]);
+    assert.equal((await api("/summarizeMonth", { monthKey: "2026-11" })).json.isReused, true);
+    assert.equal(calls, 1);
+    assert.equal((await api("/summarizeMonth", { monthKey: "2026-10" })).status, 400);
+    assert.equal((await api("/summarizeMonth", { monthKey: "2026-13" })).json.error.status, "INVALID_ARGUMENT");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

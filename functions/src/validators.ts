@@ -155,6 +155,14 @@ export const buildPersonasSchema = z.object({ forceNew: forceNewSchema });
 export const suggestIdeasSchema = z.object({ forceNew: forceNewSchema });
 export const explainScoreSchema = z.object({ forceNew: forceNewSchema });
 
+export const summarizeMonthSchema = z.object({
+  monthKey: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "monthKey harus berformat YYYY-MM")
+    .optional(),
+  forceNew: forceNewSchema,
+});
+
 const aiSourceShape = {
   forceNew: forceNewSchema,
   files: z

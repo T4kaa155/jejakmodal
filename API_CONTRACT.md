@@ -563,3 +563,39 @@ Mengusulkan 1 sampai 3 ide menu, harga, atau promo dari ulasan pembeli. Butuh pe
 - Harga cuma muncul di `price_change`, dan `currentPrice` selalu angka yang pernah disebut pembeli. **Minta user memastikan harganya masih benar** sebelum diuji, karena bisa saja itu harga menu lain. Penjelasannya ditulis server, misal "Harga Nasi kotak turun dari Rp12.000 jadi Rp11.000". Saran perubahannya maksimal 25% (asumsi kami).
 - Ini usulan untuk diuji, bukan jaminan laku.
 - Hasilnya tersimpan di `users/{uid}/idea_suggestions/latest` (bisa dibaca langsung), dan dibuat baru kalau personanya dibuat ulang.
+
+## Fitur AI: Cerita Bulan Ini (1 Jan 2027)
+
+### `POST /summarizeMonth` *(Endpoint ke-17)*
+Menceritakan kondisi uang usaha satu bulan untuk dashboard. **Angka dan sorotannya dihitung server**, sedangkan AI menulis `headline`, `story`, dan `nextStep`.
+
+**Body:** `{}`, `{ "monthKey": "2026-11" }`, atau ditambah `"forceNew": true`. Tanpa `monthKey`, yang dipakai bulan ini, atau bulan lalu kalau masih tanggal 1 sampai 7. Kalau bulan itu kosong, dipakai bulan terakhir yang ada transaksinya. Kalau belum ada transaksi yang sudah dicek, dibalas `400 FAILED_PRECONDITION`.
+
+**Response `200`:**
+```json
+{
+  "monthKey": "2026-11",
+  "isPartial": false,
+  "isEarly": false,
+  "period": { "from": "2026-11-01", "to": "2026-11-30" },
+  "comparedTo": { "from": "2026-10-01", "to": "2026-10-31" },
+  "current": { "income": 6600000, "expense": 3000000, "netProfit": 3600000, "txCount": 7 },
+  "previous": { "income": 6000000, "expense": 2000000, "netProfit": 4000000, "txCount": 7 },
+  "expenseCategories": [{ "category": "Bahan baku", "amount": 3000000, "change": 0.5 }],
+  "highlights": [
+    { "id": "expense_faster", "tone": "warning", "text": "Pengeluaran naik 50%, sedangkan pemasukan naik 10% dari bulan sebelumnya." }
+  ],
+  "headline": "Omzet naik, tapi belanja naik lebih cepat",
+  "story": "Pemasukanmu Rp6.600.000, naik 10%. Tapi pengeluaran naik 50%, terutama bahan baku.",
+  "nextStep": "Cek lagi harga bahan baku yang paling sering kamu beli.",
+  "isReused": false
+}
+```
+- Kalau `isPartial: true`, bulannya belum selesai dan pembandingnya tanggal yang sama di bulan sebelumnya. Tampilkan "sampai tanggal" dari `period.to`.
+- `comparedTo` dan `previous` bernilai `null` kalau bulan sebelumnya kosong. `change` juga `null` kalau kategorinya tidak ada di bulan sebelumnya.
+- `tone`: `"good"`, `"warning"`, atau `"info"`, untuk warna. Contoh di atas cuma menampilkan satu sorotan. `highlights` bisa kosong.
+- Kalau `isEarly: true`, bulannya baru berjalan paling lama 7 hari. Jangan tampilkan persen naik turunnya.
+- Isi `id`: `few_records`, `early_month`, `loss`, `back_to_profit`, `income_down`, `expense_faster`, `category_up`, `income_up`, `pending`. `pending` bisa diarahkan ke halaman cek transaksi.
+- Batas perubahan yang disorot (10% untuk total, 30% untuk satu kategori) dan minimal 5 transaksi adalah asumsi kami.
+- Kalau AI menyebut angka yang tidak ada di data, kalimat itu diganti kalimat bawaan dari server.
+- Yang dikirim ke Gemini cuma total, nama kategori, dan jenis usaha. Isi catatan transaksi tidak dikirim.

@@ -56,6 +56,44 @@ export interface MonthlySummary {
   updatedAt: string;
 }
 
+export interface MonthTotals {
+  income: number;
+  expense: number;
+  netProfit: number;
+  txCount: number;
+}
+
+export interface MonthFacts {
+  monthKey: string;
+  isPartial: boolean; // bulannya belum selesai
+  isEarly: boolean; // baru beberapa hari, jangan tampilkan naik turunnya
+  period: { from: string; to: string };
+  comparedTo: { from: string; to: string } | null;
+  current: MonthTotals;
+  previous: MonthTotals | null;
+  expenseCategories: Array<{ category: string; amount: number; change: number | null }>;
+  highlights: Array<{
+    id:
+      | "few_records"
+      | "early_month"
+      | "back_to_profit"
+      | "loss"
+      | "income_down"
+      | "expense_faster"
+      | "category_up"
+      | "income_up"
+      | "pending";
+    tone: "good" | "warning" | "info";
+    text: string;
+  }>;
+}
+
+export interface MonthStory extends MonthFacts {
+  headline: string;
+  story: string;
+  nextStep: string;
+}
+
 export interface ScoreBreakdown {
   stability: number;    // maks 20
   trend: number;        // maks 15

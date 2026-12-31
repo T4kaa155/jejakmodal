@@ -1,19 +1,33 @@
 import { Router } from "express";
-import { getCurrentMonthKeyWib } from "../dates";
+import { getCurrentMonthKeyWib, getTodayWib } from "../dates";
 import { ApiError } from "../errors";
 import { getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
+import { tellMonthStory } from "../services/ai/month-story";
 import { createSavedAi } from "../services/ai/saved-answers";
 import { adviseScore } from "../services/ai/score-advice";
 import { simulateKur as runKurSimulation } from "../services/kur";
+import { compareMonth, pickMonth } from "../services/month-facts";
 import { planScoreActions } from "../services/score-plan";
 import {
   changeUserData,
   getRecentNetProfit,
+  getSavedProfile,
+  getTransactions,
   recalculateUserFinancials,
 } from "../store";
-import { MonthlySummary, ReadinessScore, ScoreAdvice, UserProfile } from "../types";
-import { explainScoreSchema, simulateKurSchema } from "../validators";
+import {
+  MonthlySummary,
+  MonthStory,
+  ReadinessScore,
+  ScoreAdvice,
+  UserProfile,
+} from "../types";
+import {
+  explainScoreSchema,
+  simulateKurSchema,
+  summarizeMonthSchema,
+} from "../validators";
 
 const router = Router();
 
@@ -167,6 +181,42 @@ router.post(
       potentialScore: plan.potentialScore,
       ...advice,
     };
+    res.json({ ...result, isReused: ai.isReused() });
+  })
+);
+
+// Angka dan sorotannya dihitung kode. AI cuma menceritakannya.
+router.post(
+  "/summarizeMonth",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const input = validateInput(summarizeMonthSchema, req.body ?? {});
+
+    const today = getTodayWib();
+    const [profile, transactions] = await Promise.all([
+      getSavedProfile(uid),
+      getTransactions(uid),
+    ]);
+    const monthKey = input.monthKey ?? pickMonth(transactions, today);
+    const facts = monthKey ? compareMonth(transactions, monthKey, today) : null;
+    if (!facts || facts.current.txCount === 0) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Belum ada transaksi yang sudah dicek di bulan yang dipilih."
+      );
+    }
+
+    const ai = createSavedAi(uid, input.forceNew);
+    const story = await tellMonthStory(
+      facts,
+      profile?.businessCategory ?? "UMKM",
+      ai.generateJson
+    );
+    await ai.save();
+
+    const result: MonthStory = { ...facts, ...story };
     res.json({ ...result, isReused: ai.isReused() });
   })
 );
