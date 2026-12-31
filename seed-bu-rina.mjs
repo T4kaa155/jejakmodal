@@ -8,7 +8,11 @@ if (!rawBaseUrl || !webApiKey || !demoEmail || !demoPassword) {
 }
 
 const BASE_URL = rawBaseUrl.replace(/\/+$/, "");
-const AUTH_URL = "https://identitytoolkit.googleapis.com/v1";
+// Kalau emulator Firebase nyala, akun demo dibuat di emulator, bukan di Firebase asli.
+const AUTH_EMULATOR = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const AUTH_URL = AUTH_EMULATOR
+  ? `http://${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1`
+  : "https://identitytoolkit.googleapis.com/v1";
 
 async function parseJsonSafe(res) {
   const text = await res.text();
