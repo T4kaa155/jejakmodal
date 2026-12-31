@@ -194,6 +194,25 @@ export interface IdeaTest {
   createdAt: string;
 }
 
+/** idea bisa langsung dikirim ke /testIdea. */
+export interface SuggestedIdea {
+  idea: Idea;
+  reason: string;
+  evidence: Array<{
+    text: string;
+    reviewIds: string[];
+    isQuote: boolean; // false: permintaan yang dirangkum dari beberapa ulasan
+  }>;
+  personas: Array<{ personaId: string; name: string }>;
+}
+
+export interface IdeaSuggestions {
+  ideas: SuggestedIdea[];
+  previousIdeas: Idea[]; // dari pencarian sebelumnya, supaya tidak diusulkan lagi
+  personasCreatedAt: string;
+  createdAt: string;
+}
+
 export interface SalesPeriod {
   from: string;
   to: string;

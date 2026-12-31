@@ -247,3 +247,45 @@ test("penasihat skor butuh profil, lalu poinnya cocok dengan dashboard", opts, a
     globalThis.fetch = realFetch;
   }
 });
+
+test("saran ide disimpan, bisa diganti, dan dibuat ulang kalau personanya baru", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  let answer, sent;
+  globalThis.fetch = (url, init) => {
+    if (!String(url).includes("generativelanguage")) return realFetch(url, init);
+    sent = init.body;
+    return Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  };
+  const saran = (description) => ({ ideas: [{ type: "promo", description, menuName: null, currentPrice: null, newPrice: null, reason: "r", evidenceIds: ["q1"], personaIds: ["per_1"] }] });
+  const persona = { id: "per_1", name: "A", share: 1, summary: "s", priceSensitivity: "low", likes: [], complaints: [], quotes: [{ reviewId: "rev_a", text: "enak" }] };
+  const setPersona = (createdAt) =>
+    db.collection("users").doc(uid).collection("personas").doc("latest").set({ reviewCount: 10, confidenceLevel: "low", personas: [persona], wishes: [], createdAt });
+  try {
+    assert.equal((await api("/suggestIdeas")).json.error.status, "FAILED_PRECONDITION");
+    await setPersona("2026-12-01T00:00:00.000Z");
+    answer = saran("Ide satu gratis");
+    const first = await api("/suggestIdeas");
+    assert.deepEqual([first.status, first.json.ideas[0].idea.description, first.json.isReused], [200, "Ide satu gratis", false]);
+    answer = saran("Ide dua gratis");
+    const sama = await api("/suggestIdeas");
+    assert.deepEqual([sama.json.ideas[0].idea.description, sama.json.isReused], ["Ide satu gratis", true]);
+    const lain = await api("/suggestIdeas", { forceNew: true });
+    assert.deepEqual([lain.json.ideas[0].idea.description, lain.json.isReused], ["Ide dua gratis", false]);
+    assert.match(sent, /Ide satu/, "ide sebelumnya disebut supaya tidak diulang");
+    assert.equal((await api("/suggestIdeas")).json.ideas[0].idea.description, "Ide dua gratis");
+    answer = saran("Ide 2b gratis");
+    const ketiga = await api("/suggestIdeas", { forceNew: true });
+    assert.match(sent, /Ide satu/, "ide dari dua kali pencarian sebelumnya juga diingat");
+    assert.equal("previousIdeas" in ketiga.json, false);
+    const habis = await api("/suggestIdeas", { forceNew: true });
+    assert.deepEqual([habis.status, habis.json.error.status], [400, "FAILED_PRECONDITION"]);
+    assert.equal((await api("/suggestIdeas")).json.ideas.length, 1, "ide yang tampil tidak hilang");
+    await setPersona("2026-12-02T00:00:00.000Z");
+    answer = saran("Ide tiga gratis");
+    assert.equal((await api("/suggestIdeas")).json.ideas[0].idea.description, "Ide tiga gratis");
+    assert.equal((await api("/deleteAccountData")).json.deleted.ideaSuggestions, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

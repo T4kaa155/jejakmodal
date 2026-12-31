@@ -4,6 +4,7 @@ import { getTodayWib } from "../dates";
 import { ApiError } from "../errors";
 import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
+import { IdeaHistory, suggestIdeas } from "../services/ai/idea-finder";
 import { findReusableTest, testIdea } from "../services/ai/ideas";
 import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
@@ -19,16 +20,26 @@ import {
   getSavedProfile,
   getTransactions,
 } from "../store";
-import { IdeaTest, PersonaSet, PromoSet, RealResult, Review } from "../types";
+import {
+  IdeaSuggestions,
+  IdeaTest,
+  PersonaSet,
+  PromoSet,
+  RealResult,
+  Review,
+} from "../types";
 import {
   buildPersonasSchema,
   compareRealSalesSchema,
   createPromoSchema,
   importReviewsSchema,
+  suggestIdeasSchema,
   testIdeaSchema,
 } from "../validators";
 
 const router = Router();
+
+const MAX_PREVIOUS_IDEAS = 20;
 
 router.post(
   "/importReviews",
@@ -111,6 +122,70 @@ router.post(
     const result: PersonaSet = { ...built, createdAt: new Date().toISOString() };
     await personaRef.set(result);
     res.json({ ...result, isReused: ai.isReused() });
+  })
+);
+
+router.post(
+  "/suggestIdeas",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const { forceNew } = validateInput(suggestIdeasSchema, req.body ?? {});
+
+    const userRef = getUserRef(uid);
+    const savedRef = userRef.collection("idea_suggestions").doc("latest");
+    const [personaSnap, savedSnap] = await Promise.all([
+      userRef.collection("personas").doc("latest").get(),
+      savedRef.get(),
+    ]);
+    if (!personaSnap.exists) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Belum ada persona. Kumpulkan ulasan dan buat persona dulu."
+      );
+    }
+
+    const personaSet = personaSnap.data() as PersonaSet;
+    const saved = savedSnap.data() as IdeaSuggestions | undefined;
+    if (saved && !forceNew && saved.personasCreatedAt === personaSet.createdAt) {
+      const { previousIdeas: _hidden, ...suggestions } = saved;
+      res.json({ ...suggestions, isReused: true });
+      return;
+    }
+
+    const [reviews, testsSnap] = await Promise.all([
+      getLatestReviews(uid),
+      userRef.collection("idea_tests").orderBy("createdAt", "desc").limit(20).get(),
+    ]);
+    const previousIdeas = [
+      ...(saved?.ideas ?? []).map(({ idea }) => idea),
+      ...(saved?.previousIdeas ?? []),
+    ].slice(0, MAX_PREVIOUS_IDEAS);
+    const history: IdeaHistory = [
+      ...previousIdeas.map((idea) => ({ idea })),
+      ...testsSnap.docs.map((doc) => doc.data() as IdeaTest),
+    ];
+    const ideas = await suggestIdeas(
+      personaSet,
+      reviews,
+      history,
+      createUserAi(uid)
+    );
+    if (ideas.length === 0) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Belum ketemu ide baru. Coba lagi, atau kumpulkan ulasan baru lalu buat ulang persona."
+      );
+    }
+    const result: Omit<IdeaSuggestions, "previousIdeas"> = {
+      ideas,
+      personasCreatedAt: personaSet.createdAt,
+      createdAt: new Date().toISOString(),
+    };
+    await savedRef.set({ ...result, previousIdeas });
+    res.json({ ...result, isReused: false });
   })
 );
 

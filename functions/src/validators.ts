@@ -152,6 +152,7 @@ export const deleteAccountDataSchema = z.object({
 const forceNewSchema = z.boolean().default(false);
 
 export const buildPersonasSchema = z.object({ forceNew: forceNewSchema });
+export const suggestIdeasSchema = z.object({ forceNew: forceNewSchema });
 export const explainScoreSchema = z.object({ forceNew: forceNewSchema });
 
 const aiSourceShape = {

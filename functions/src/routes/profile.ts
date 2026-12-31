@@ -68,6 +68,7 @@ router.post(
       deletedPersonas,
       deletedIdeaTests,
       deletedAiAnswers,
+      deletedSuggestions,
     ] = await Promise.all([
       deleteCollectionDocs(userRef.collection("transactions")),
       deleteCollectionDocs(userRef.collection("monthly_summaries")),
@@ -76,6 +77,7 @@ router.post(
       deleteCollectionDocs(userRef.collection("personas")),
       deleteCollectionDocs(userRef.collection("idea_tests")),
       deleteCollectionDocs(userRef.collection("ai_answers")),
+      deleteCollectionDocs(userRef.collection("idea_suggestions")),
       deleteCollectionDocs(userRef.collection("ai_usage")),
     ]);
     const profileSnap = await userRef.get();
@@ -108,6 +110,7 @@ router.post(
         personas: deletedPersonas,
         ideaTests: deletedIdeaTests,
         aiAnswers: deletedAiAnswers,
+        ideaSuggestions: deletedSuggestions,
         authUser: authDeleted,
       },
     });

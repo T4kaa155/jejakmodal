@@ -220,6 +220,17 @@ function findDecidingGroups(
     .map(({ name }) => name);
 }
 
+/** Dua ide dengan kunci sama dianggap ide yang sama. */
+export function getIdeaKey(idea: Idea): string {
+  return JSON.stringify([
+    idea.type,
+    squash(idea.description),
+    squash(idea.menuName ?? ""),
+    idea.currentPrice ?? null,
+    idea.newPrice ?? null,
+  ]);
+}
+
 /**
  * Hasil lama untuk ide yang sama, supaya jawabannya konsisten dan hemat kuota.
  * Tidak dipakai kalau persona dibuat ulang atau ada hasil Uji Nyata yang lebih baru.
@@ -229,21 +240,13 @@ export function findReusableTest(
   savedTests: IdeaTest[],
   personasCreatedAt: string
 ): IdeaTest | undefined {
-  const toKey = (value: Idea) =>
-    JSON.stringify([
-      value.type,
-      squash(value.description),
-      squash(value.menuName ?? ""),
-      value.currentPrice ?? null,
-      value.newPrice ?? null,
-    ]);
   const dataChangedAt = [
     personasCreatedAt,
     ...savedTests.flatMap((test) => test.realResult?.createdAt ?? []),
   ].reduce((latest, time) => (time > latest ? time : latest));
 
   return savedTests
-    .filter((test) => test.createdAt > dataChangedAt && toKey(test.idea) === toKey(idea))
+    .filter((test) => test.createdAt > dataChangedAt && getIdeaKey(test.idea) === getIdeaKey(idea))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 

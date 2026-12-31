@@ -526,3 +526,40 @@ Menjelaskan Skor Kesiapan Modal dan langkah untuk menaikkannya. **Skor dan poinn
 - Kalau AI menyebut angka yang tidak ada di data atau menjanjikan pinjaman cair, kalimat itu diganti penjelasan bawaan dari server.
 - Tulis di layar bahwa skor ini **perkiraan kesiapan, bukan persetujuan bank**. Profil baru diubah setelah langkahnya benar-benar dilakukan.
 - Nama pemilik dan nama usaha tidak dikirim ke Gemini. Penjelasannya tersimpan 30 hari dan otomatis dibuat baru kalau datanya berubah.
+
+## Fitur AI: Pencari Ide (1 Jan 2027)
+
+### `POST /suggestIdeas` *(Endpoint ke-16)*
+Mengusulkan 1 sampai 3 ide menu, harga, atau promo dari ulasan pembeli. Butuh persona dari `/buildPersonas`. Kalau belum ada, dibalas `400 FAILED_PRECONDITION`.
+
+**Body:** `{}`, atau `{ "forceNew": true }` untuk tombol "Cari ide lain". 20 ide terakhir dari pencarian dan 20 ide terakhir di Ruang Uji tidak diusulkan lagi, termasuk yang intinya sama dengan kata berbeda. Karena itu hasilnya bisa kurang dari 3. Kalau tidak ada ide baru sama sekali, dibalas `400 FAILED_PRECONDITION` dengan pesan untuk ditampilkan, dan ide yang sedang tampil tetap tersimpan.
+
+**Response `200`:**
+```json
+{
+  "ideas": [
+    {
+      "idea": {
+        "type": "promo",
+        "description": "Paket 5 nasi kotak untuk patungan",
+        "menuName": "Nasi kotak"
+      },
+      "reason": "Beberapa pembeli minta paket yang bisa dibagi bareng teman.",
+      "evidence": [
+        { "text": "Paket hemat berlima", "reviewIds": ["rev_1a", "rev_2b"], "isQuote": false },
+        { "text": "porsinya pas buat rame-rame", "reviewIds": ["rev_3c"], "isQuote": true }
+      ],
+      "personas": [{ "personaId": "per_1", "name": "Anak kos hemat" }]
+    }
+  ],
+  "personasCreatedAt": "2026-12-31T12:00:00.000Z",
+  "createdAt": "2027-01-01T03:00:00.000Z",
+  "isReused": false
+}
+```
+- **`idea` bisa langsung dikirim ke `/testIdea`** untuk tombol "Uji ide ini". `menuName`, `currentPrice`, dan `newPrice` hanya ada kalau terisi.
+- `evidence` selalu berisi minimal satu bukti dari ulasan asli. `isQuote: true` berarti kutipan persis, jadi boleh diberi tanda petik. `isQuote: false` berarti permintaan yang dirangkum AI dari beberapa ulasan.
+- `personas` bisa kosong.
+- Harga cuma muncul di `price_change`, dan `currentPrice` selalu angka yang pernah disebut pembeli. **Minta user memastikan harganya masih benar** sebelum diuji, karena bisa saja itu harga menu lain. Penjelasannya ditulis server, misal "Harga Nasi kotak turun dari Rp12.000 jadi Rp11.000". Saran perubahannya maksimal 25% (asumsi kami).
+- Ini usulan untuk diuji, bukan jaminan laku.
+- Hasilnya tersimpan di `users/{uid}/idea_suggestions/latest` (bisa dibaca langsung), dan dibuat baru kalau personanya dibuat ulang.
