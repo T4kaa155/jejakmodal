@@ -277,6 +277,14 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Transaksinya be
 
 **Response `200`:** `{ sourceId, transactions, warnings, isReused }`. Isi `transactions` sama dengan format `/addTransactions`, ditambah `evidence` (potongan teks asli, otomatis diabaikan saat disimpan). `warnings` berisi kalimat yang perlu ditampilkan ke user.
 
+**Catat pakai kalimat (1 Jan 2027):** `sourceType: "manual"` dengan `text` maksimal 1.000 huruf, misal `"tadi jual 20 kotak 500 ribu lewat QRIS, terus beli ayam 200rb tunai"`. Tidak bisa pakai `files`.
+- Pakai hasilnya untuk mengisi form, lalu simpan lewat `/addTransactions` setelah user setuju. Satu kalimat bisa jadi beberapa transaksi.
+- Kalau waktunya tidak disebut, tanggalnya hari ini.
+- Kalau nominalnya hasil hitungan AI (misal 20 kotak x 25rb) atau cara bayarnya tidak disebut, transaksinya jadi draft dan ada peringatannya.
+- Utang yang belum dibayar, rencana, dan catatan tanpa nominal tidak dicatat. Kalau `transactions` kosong, tampilkan `warnings` dan sembunyikan tombol simpan.
+- Transfer masuk dianggap penjualan. Kalau itu pinjaman atau uang pribadi, user perlu membatalkannya.
+- Transaksinya tidak punya `sourceId`, supaya kalimat yang sama di hari lain tidak dianggap kiriman ulang. Matikan tombol simpan setelah ditekan, karena catatan manual yang terkirim dua kali tidak ketahuan otomatis.
+
 **Jenis nota:** untuk `receipt_img`, server membandingkan nama toko di nota dengan `businessName` di profil. Kalau sama jadi `"income"`, selain itu `"expense"`. Kalau nama tokonya tidak terbaca atau profil belum diisi, tetap `"expense"` tapi jadi draft dan ada peringatannya.
 
 **Nama barang di nota:** kalau ditulis tangan atau kurang jelas, `warnings` menyebut nama barang yang perlu dicocokkan user dengan notanya. Total dan statusnya tidak terpengaruh.

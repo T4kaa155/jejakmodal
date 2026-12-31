@@ -190,12 +190,21 @@ const hasOneSource = (data: { files?: unknown; text?: unknown }) =>
   (data.files === undefined) !== (data.text === undefined);
 const ONE_SOURCE_MESSAGE = "Kirim salah satu: files atau text.";
 
+/** Catatan cepat cuma beberapa kalimat. */
+const MAX_NOTE_LENGTH = 1000;
+
 export const extractTransactionsSchema = z
   .object({
-    sourceType: z.enum(["receipt_img", "wa_chat_txt", "qris_mutation"]),
+    sourceType: z.enum(["receipt_img", "wa_chat_txt", "qris_mutation", "manual"]),
     ...aiSourceShape,
   })
-  .refine(hasOneSource, ONE_SOURCE_MESSAGE);
+  .refine(hasOneSource, ONE_SOURCE_MESSAGE)
+  .refine(
+    ({ sourceType, text }) =>
+      sourceType !== "manual" ||
+      (text !== undefined && text.length <= MAX_NOTE_LENGTH),
+    `Catatan harus berupa teks, maksimal ${MAX_NOTE_LENGTH} huruf.`
+  );
 
 export const importReviewsSchema = z
   .object({

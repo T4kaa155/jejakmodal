@@ -5,6 +5,7 @@ import { SourceType, TransactionType } from "../../types";
 import { cutText } from "../../text";
 import { transactionInputSchema } from "../../validators";
 import { AiError, GenerateJson } from "./gemini";
+import { findPrices } from "./ideas";
 import { redactChat, redactNumbers } from "./redact";
 import { AiSource, squash, toGeminiParts } from "./source";
 
@@ -14,7 +15,8 @@ const UNCERTAIN = 0.5;
 const MAX_ITEMS_SHOWN = 5;
 
 export interface ExtractInput extends AiSource {
-  sourceType: Exclude<SourceType, "manual">;
+  /** manual: kalimat yang diketik pemilik usaha. */
+  sourceType: SourceType;
 }
 
 export interface ExtractContext {
@@ -26,7 +28,7 @@ export interface ExtractContext {
 }
 
 export type ExtractedTransaction = z.infer<typeof transactionInputSchema> & {
-  sourceId: string;
+  sourceId?: string;
   evidence: string;
 };
 
@@ -105,7 +107,21 @@ const SOURCE_RULES: Record<ExtractInput["sourceType"], string> = {
     "Sumbernya chat WhatsApp antara Penjual dan Pembeli. Catat hanya pesanan yang sudah disepakati atau dibayar. Lewati tanya harga, tawar-menawar, dan pesanan yang batal. Kalau satu pesanan dibahas berkali-kali atau dibayar bertahap, jangan dihitung dobel. Format tanggal chat adalah hari/bulan/tahun.",
   qris_mutation:
     "Sumbernya mutasi QRIS atau rekening. Satu baris mutasi jadi satu transaksi. Uang masuk berarti income, uang keluar berarti expense. Lewati baris saldo, total, dan transaksi gagal.",
+  manual:
+    "Sumbernya kalimat yang diketik pemilik usaha sendiri. Uang masuk ke usaha berarti income, uang keluar berarti expense. Satu kejadian jadi satu transaksi. Hitung kata seperti kemarin atau Senin lalu dari tanggal hari ini, dan isi date dengan null kalau waktunya tidak disebut. Kalau cuma ada jumlah dan harga satuan, kalikan. Lewati rencana, pertanyaan, dan utang yang belum dibayar.",
 };
+
+const dayFormatter = new Intl.DateTimeFormat("id-ID", {
+  weekday: "long",
+  timeZone: "UTC",
+});
+
+/** Nama hari cuma dibutuhkan kalimat seperti "Senin lalu". */
+function describeToday(sourceType: SourceType, today: string): string {
+  return sourceType === "manual"
+    ? `${dayFormatter.format(new Date(today))}, ${today}`
+    : today;
+}
 
 function buildInstruction(
   sourceType: ExtractInput["sourceType"],
@@ -114,7 +130,7 @@ function buildInstruction(
   return [
     "Kamu mencatat transaksi keuangan UMKM Indonesia dari data yang dikirim pengguna.",
     SOURCE_RULES[sourceType],
-    `Hari ini ${today}. Tidak ada transaksi di masa depan.`,
+    `Hari ini ${describeToday(sourceType, today)}. Tidak ada transaksi di masa depan.`,
     "Pahami singkatan rupiah: 20rb = 20000, 1,5jt = 1500000, 245.000 = 245000.",
     "Jangan mengarang. Kalau tanggal tidak tertulis, isi null. Kalau nominal tidak terbaca, jangan catat transaksinya.",
     "Isi channel dari tulisan cara bayarnya, termasuk yang cuma satu kata: Cash atau Tunai berarti cash, QRIS berarti qris, Transfer berarti transfer. Kalau tidak ada tulisan seperti itu, isi unknown. Jangan menebak cash.",
@@ -196,8 +212,12 @@ export async function extractTransactions(
   let unproven = 0;
   let channelGuessed = 0;
   let typeGuessed = 0;
+  let amountCalculated = 0;
   let dropped = 0;
   const uncertainItems = new Set<string>();
+
+  const isManual = input.sourceType === "manual";
+  const writtenAmounts = new Set(isManual ? findPrices(sentText ?? "") : []);
 
   for (const item of answer.data.transactions) {
     let confidence =
@@ -206,6 +226,8 @@ export async function extractTransactions(
         : UNCERTAIN;
 
     let date = typeof item.date === "string" ? item.date : "";
+    // "Tadi jual 20 kotak" memang berarti hari ini, bukan tanggal yang tidak terbaca.
+    if (isManual && !date) date = context.today;
     const dateIsUsable = isRealDate(date) && date <= context.today;
     if (!dateIsUsable) {
       date = context.today;
@@ -236,6 +258,8 @@ export async function extractTransactions(
 
     const amount =
       typeof item.amount === "number" ? Math.round(item.amount) : NaN;
+    const isCalculated = isManual && !writtenAmounts.has(amount);
+    if (isCalculated) confidence = Math.min(confidence, UNCERTAIN);
     const valid = transactionInputSchema.safeParse({
       date,
       ...(dateIsUsable ? {} : { isDateGuessed: true }),
@@ -245,7 +269,7 @@ export async function extractTransactions(
       description: cutText(asText(item.description), 300),
       channel: channelIsKnown ? item.channel : "cash",
       sourceType: input.sourceType,
-      sourceId,
+      ...(isManual ? {} : { sourceId }),
       confidence,
       status: confidence < REVIEW_THRESHOLD ? "draft" : "confirmed",
     });
@@ -258,12 +282,13 @@ export async function extractTransactions(
     if (!isProven) unproven++;
     if (!channelIsKnown) channelGuessed++;
     if (typeIsUnclear) typeGuessed++;
+    if (isCalculated) amountCalculated++;
     if (receipt && Array.isArray(item.uncertainItems)) {
       for (const name of item.uncertainItems.map(asText)) {
         if (name) uncertainItems.add(name.slice(0, 60));
       }
     }
-    transactions.push({ ...valid.data, sourceId, evidence });
+    transactions.push({ ...valid.data, evidence });
   }
 
   const warnings: string[] = [];
@@ -280,6 +305,11 @@ export async function extractTransactions(
   if (channelGuessed > 0) {
     warnings.push(
       `${channelGuessed} transaksi cara bayarnya tidak tertulis, jadi sementara diisi tunai. Tolong dicek.`
+    );
+  }
+  if (amountCalculated > 0) {
+    warnings.push(
+      `${amountCalculated} transaksi nominalnya hasil hitungan AI, bukan angka yang kamu tulis. Tolong dicek.`
     );
   }
   if (typeGuessed > 0) {
@@ -302,7 +332,11 @@ export async function extractTransactions(
     );
   }
   if (transactions.length === 0) {
-    warnings.push("Tidak ada transaksi yang ditemukan.");
+    warnings.push(
+      isManual
+        ? "Tidak ada yang dicatat. Utang yang belum dibayar, rencana, dan catatan tanpa nominal memang tidak dihitung."
+        : "Tidak ada transaksi yang ditemukan."
+    );
   }
 
   return {
