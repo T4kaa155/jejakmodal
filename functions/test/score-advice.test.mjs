@@ -101,7 +101,7 @@ test("angka karangan dan janji cair diganti penjelasan bawaan", async () => {
 });
 
 test("janji pinjaman dalam berbagai bentuk diganti", async () => {
-  for (const janji of ["Pinjamanmu akan disetujui bank.", "Bank akan menyetujui pinjamanmu.", "Pengajuanmu bakal lolos.", "Dijamin langsung cair."]) {
+  for (const janji of ["Pinjamanmu akan disetujui bank.", "Bank akan menyetujui pinjamanmu.", "Pengajuanmu bakal lolos.", "Dijamin langsung cair.", "Bank mau meminjamkan uang ke kamu.", "Peluangmu disetujui jadi besar sekali."]) {
     assert.notEqual((await nasihat(jawab({ summary: janji }))).summary, janji, janji);
   }
   const aman = "Bank lebih gampang menilai usahamu.";

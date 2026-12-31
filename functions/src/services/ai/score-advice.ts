@@ -54,7 +54,7 @@ const INSTRUCTION = [
 ].join("\n");
 
 const LOAN_PROMISE =
-  /(?:pasti|dijamin|jaminan|otomatis|akan|bakal|langsung)\s+(?:\p{L}+\s+){0,2}(?:disetujui|menyetujui|cair|mencairkan|lolos|meloloskan|diterima)|(?:pasti|dijamin|otomatis)\s+(?:\p{L}+\s+){0,2}dapat/iu;
+  /(?:pasti|dijamin|jaminan|otomatis|akan|bakal|langsung)\s+(?:\p{L}+\s+){0,2}(?:disetujui|menyetujui|cair|mencairkan|lolos|meloloskan|diterima)|(?:pasti|dijamin|otomatis)\s+(?:\p{L}+\s+){0,2}dapat|bank\s+(?:\p{L}+\s+)?(?:mau|akan|bakal|siap|pasti)\s+(?:\p{L}+\s+)?(?:meminjamkan|meminjami|memberi|memberikan|ngasih|kasih)|peluang\p{L}*\s+(?:\p{L}+\s+){0,2}(?:disetujui|cair|lolos|diterima)/iu;
 
 /** Dikerjakan di aplikasi ini. AI pernah menyarankan mencatat di buku, jadi petunjuknya tetap. */
 const IN_APP_ACTIONS: ScoreAction["id"][] = [
