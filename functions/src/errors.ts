@@ -20,8 +20,16 @@ const AI_HTTP_STATUS: Record<AiErrorCode, number> = {
 
 export function handleError(res: Response, err: unknown): void {
   if (err instanceof AiError) {
+    const { retryAfterSeconds } = err;
+    if (retryAfterSeconds !== undefined) {
+      res.set("Retry-After", String(retryAfterSeconds));
+    }
     res.status(AI_HTTP_STATUS[err.code]).json({
-      error: { status: err.code, message: err.message },
+      error: {
+        status: err.code,
+        message: err.message,
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      },
     });
     return;
   }

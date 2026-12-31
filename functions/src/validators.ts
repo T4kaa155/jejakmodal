@@ -127,7 +127,13 @@ export const deleteAccountDataSchema = z.object({
   deleteAuthUser: z.boolean().optional(),
 });
 
+/** true: tanya AI lagi, jangan pakai jawaban tersimpan. */
+const forceNewSchema = z.boolean().default(false);
+
+export const buildPersonasSchema = z.object({ forceNew: forceNewSchema });
+
 const aiSourceShape = {
+  forceNew: forceNewSchema,
   files: z
     .array(
       z.object({
@@ -183,7 +189,7 @@ export const testIdeaSchema = z
     menuName: z.string().trim().min(1).max(100).optional(),
     currentPrice: priceSchema.optional(),
     newPrice: priceSchema.optional(),
-    forceNew: z.boolean().default(false),
+    forceNew: forceNewSchema,
   })
   .refine(
     (data) => data.type !== "price_change" || data.newPrice !== undefined,
@@ -213,4 +219,5 @@ export const compareRealSalesSchema = z.object({
 export const createPromoSchema = z.object({
   testId: testIdSchema,
   channel: z.enum(["whatsapp", "instagram"]).default("whatsapp"),
+  forceNew: forceNewSchema,
 });

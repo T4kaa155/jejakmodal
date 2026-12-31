@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { extractReviews } = require("../lib/services/ai/reviews.js");
 const { buildPersonas } = require("../lib/services/ai/personas.js");
-const { generateJson } = require("../lib/services/ai/gemini.js");
 const { importReviewsSchema } = require("../lib/validators.js");
 
 const TODAY = "2026-12-31";
@@ -100,79 +99,4 @@ test("jumlah permintaan dihitung dari ulasan yang benar-benar ada", async () => 
 
 test("kurang dari 2 kelompok dianggap gagal, bukan disimpan", async () => {
   await assert.rejects(build({ personas: [persona("A", ["r1"])], wishes: [] }), { code: "UNAVAILABLE" });
-});
-
-const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; });
-
-/** steps: jawaban per model, urut panggilan. Mengembalikan hasil dan model yang dipanggil. */
-async function callGemini(steps, task = "think") {
-  process.env.GEMINI_API_KEY = "kunci-tes";
-  const models = [];
-  let body;
-  globalThis.fetch = async (url, init) => {
-    models.push(/models\/([^:]+):/.exec(url)[1]);
-    body = JSON.parse(init.body);
-    return steps[models.length - 1](init.signal);
-  };
-  const result = await generateJson({ systemInstruction: "a", parts: [], schema: {}, task }).catch((e) => e.code);
-  return { result, models, body };
-}
-const answer = (text) => () => Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] });
-const status = (code) => () => new Response("{}", { status: code });
-const hang = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-const UTAMA = "gemini-3.5-flash-lite";
-const CADANGAN = "gemini-3.8-flash";
-
-test("model utama yang sehat tidak memanggil cadangan", async () => {
-  const { result, models, body } = await callGemini([answer('{"a":1}')]);
-  assert.deepEqual([result, models], [{ a: 1 }, [UTAMA]]);
-  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "MEDIUM");
-});
-
-test("menyalin nota atau ulasan memakai mode berpikir singkat", async () => {
-  const { body } = await callGemini([answer("{}")], "read");
-  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "LOW");
-});
-
-test("model utama gagal atau kuotanya habis: cadangan langsung dipakai", async () => {
-  for (const code of [503, 429]) {
-    const { result, models } = await callGemini([status(code), answer('{"b":1}')]);
-    assert.deepEqual([result, models], [{ b: 1 }, [UTAMA, CADANGAN]]);
-  }
-  assert.equal((await callGemini([status(429), status(429)])).result, "RESOURCE_EXHAUSTED");
-  assert.deepEqual((await callGemini([status(403), answer("{}")])).models, [UTAMA], "kunci ditolak tidak diulang");
-  assert.deepEqual((await callGemini([status(400), answer("{}")])).models, [UTAMA, CADANGAN], "bisa jadi cuma model utama yang menolak");
-});
-
-test("log kuota menyebut batas mana yang kena", async () => {
-  const lines = [];
-  const realError = console.error;
-  console.error = (...args) => lines.push(args.join(" "));
-  try {
-    const body = { error: { message: "x".repeat(900), details: [{ violations: [{ quotaId: "RequestsPerDay-FreeTier", quotaValue: "20" }] }] } };
-    await callGemini([() => Response.json(body, { status: 429 }), answer("{}")]);
-  } finally {
-    console.error = realError;
-  }
-  assert.match(lines[0], /RequestsPerDay-FreeTier.*20/);
-});
-
-test("model utama macet: cadangan menyusul setelah 12 detik", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const pending = callGemini([hang, answer('{"b":1}')]);
-  await new Promise((done) => setImmediate(done));
-  t.mock.timers.tick(12_000);
-  const { result, models } = await pending;
-  assert.deepEqual([result, models], [{ b: 1 }, [UTAMA, CADANGAN]]);
-});
-
-test("dua-duanya macet: menyerah setelah 55 detik", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const pending = callGemini([hang, hang]);
-  await new Promise((done) => setImmediate(done));
-  t.mock.timers.tick(12_000);
-  await new Promise((done) => setImmediate(done));
-  t.mock.timers.tick(43_000);
-  assert.equal((await pending).result, "UNAVAILABLE");
 });

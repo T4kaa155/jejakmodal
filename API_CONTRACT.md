@@ -24,6 +24,9 @@ Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
   - `400` (`INVALID_ARGUMENT`) — input tidak lolos validasi Zod atau JSON body rusak
   - `404` (`NOT_FOUND`) — `transactionId` tidak ditemukan atau endpoint salah
   - `500` (`INTERNAL`) — kesalahan internal server
+  - `429` (`RESOURCE_EXHAUSTED`) — kuota AI habis, cuma dari endpoint yang memakai AI
+  - `503` (`UNAVAILABLE`) — layanan AI sedang sibuk atau jawabannya rusak
+- Error `429` dan `503` bisa membawa `error.retryAfterSeconds` (juga di header `Retry-After`). Tampilkan `message`, lalu matikan tombol "Coba lagi" selama itu. Untuk kuota harian nilainya bisa berjam-jam, jadi jangan dibuat hitung mundur dan jangan mencoba ulang otomatis. Kalau kolom ini tidak ada, user boleh langsung mencoba lagi.
 
 ### Cek Status Server (Tanpa Login)
 - **`GET /health`** (atau **`GET /`**)
@@ -253,19 +256,23 @@ Bentuk request dan response tetap sama, kecuali satu kolom baru `duplicateOf`.
 ## Fitur AI: Baca Transaksi (31 Des 2026)
 
 ### `POST /extractTransactions` *(Endpoint ke-9)*
-Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Belum menyimpan apa pun**: tampilkan hasilnya ke user untuk dicek, lalu kirim `transactions` ke `POST /addTransactions`.
+Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Transaksinya belum disimpan**: tampilkan hasilnya ke user untuk dicek, lalu kirim `transactions` ke `POST /addTransactions`.
 
 **Body:** `sourceType` (`"receipt_img"`, `"wa_chat_txt"`, atau `"qris_mutation"`) dan salah satu dari:
 - `files`: 1 sampai 5 gambar `{ "mimeType": "image/jpeg", "dataBase64": "..." }` (JPEG, PNG, atau WebP, tanpa awalan `data:`). Seluruh body maksimal 2 MB, jadi kecilkan foto dulu.
 - `text`: isi ekspor chat WA atau mutasi, maksimal 200.000 karakter.
 
-**Response `200`:** `{ sourceId, transactions, warnings }`. Isi `transactions` sama dengan format `/addTransactions`, ditambah `evidence` (potongan teks asli, otomatis diabaikan saat disimpan). `warnings` berisi kalimat yang perlu ditampilkan ke user.
+**Response `200`:** `{ sourceId, transactions, warnings, isReused }`. Isi `transactions` sama dengan format `/addTransactions`, ditambah `evidence` (potongan teks asli, otomatis diabaikan saat disimpan). `warnings` berisi kalimat yang perlu ditampilkan ke user.
 
 **Jenis nota:** untuk `receipt_img`, server membandingkan nama toko di nota dengan `businessName` di profil. Kalau sama jadi `"income"`, selain itu `"expense"`. Kalau nama tokonya tidak terbaca atau profil belum diisi, tetap `"expense"` tapi jadi draft dan ada peringatannya.
 
 **Nota tanpa tanggal:** ditandai `isDateGuessed: true`. Saat disimpan, nota ini dicocokkan dengan nota lain dari nominal dan nama barangnya, dengan jarak tanggal maksimal 90 hari. Kalau cocok, ditahan sebagai duplikat walaupun tanggalnya beda.
 
 **Error tambahan:** `413 PAYLOAD_TOO_LARGE`, `422 UNREADABLE_INPUT`, `429 RESOURCE_EXHAUSTED`, `503 UNAVAILABLE`.
+
+**Hemat kuota AI:** `/extractTransactions`, `/importReviews`, `/buildPersonas`, dan `/createPromo` memakai jawaban AI yang tersimpan kalau kirimannya persis sama. Balasannya membawa `isReused: true`. Kirim `forceNew: true` untuk tombol seperti "Baca ulang" atau "Buat lagi". Jawaban untuk nota, chat, mutasi, dan ulasan berlaku di hari yang sama, sedangkan persona dan promo 30 hari. Kalau `/buildPersonas` memakai jawaban tersimpan dan hasilnya sama dengan persona sekarang, `createdAt` tidak berubah, jadi hasil Ruang Uji tetap berlaku. `/testIdea` punya aturan sendiri, lihat bagiannya.
+
+Yang disimpan adalah jawaban AI, bukan foto atau chat aslinya. Tempatnya di `users/{uid}/ai_answers`, tidak bisa dibaca dari aplikasi, dan ikut terhapus oleh `/deleteAccountData`. Yang sudah kedaluwarsa dihapus saat ada jawaban baru yang disimpan.
 
 **Privasi:** di chat WA, nama pengirim dan nomor HP disamarkan di server sebelum dikirim ke Gemini. Yang belum bisa disamarkan otomatis: nama orang lain yang disebut di isi chat, nama di mutasi, dan tulisan di gambar.
 
@@ -305,7 +312,7 @@ Membaca screenshot ulasan atau chat WA, lalu **menyimpan** ulasannya tanpa nama 
 - `rating` dan `date` bernilai `null` kalau tidak kelihatan. `sentiment`: `"positive"`, `"mixed"`, atau `"negative"`.
 
 ### `POST /buildPersonas` *(Endpoint ke-11)*
-Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok pembeli. Body `{}`. Hasilnya menimpa versi lama di `users/{uid}/personas/latest`, yang boleh dibaca langsung dari Firestore. Kalau ulasan kurang dari 10, dibalas `400 FAILED_PRECONDITION`.
+Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok pembeli. Body `{}` atau `{ "forceNew": true }`. Hasilnya menimpa versi lama di `users/{uid}/personas/latest`, yang boleh dibaca langsung dari Firestore. Kalau ulasan kurang dari 10, dibalas `400 FAILED_PRECONDITION`.
 
 **Response `200`:**
 ```json
@@ -332,7 +339,7 @@ Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok 
 - `quotes` selalu ada dan sudah dicek ke ulasan asli.
 - `confidenceLevel`: `"low"` di bawah 30 ulasan, `"medium"` di bawah 100, selebihnya `"high"`.
 
-**Lainnya:** `/deleteAccountData` ikut menghapus `reviews` dan `personas`. `firestore.rules` berubah, jadi perlu di-deploy ulang ke Firebase. Semua fitur AI memakai `GEMINI_MODEL`. Kalau gagal atau belum menjawab dalam 12 detik, `GEMINI_BACKUP_MODEL` (default `gemini-3.8-flash`) ikut dipanggil dan jawaban tercepat yang dipakai. Total tunggu maksimal 55 detik.
+**Lainnya:** `/deleteAccountData` ikut menghapus `reviews` dan `personas`. `firestore.rules` berubah, jadi perlu di-deploy ulang ke Firebase. Semua fitur AI memakai `GEMINI_MODEL`. Kalau gagal atau belum menjawab dalam 12 detik, model berikutnya di `GEMINI_BACKUP_MODEL` ikut dipanggil dan jawaban tercepat yang dipakai. Isinya daftar model dipisah koma, default `gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash` (model yang sudah jadi model utama tidak dipanggil dua kali). Model yang kuotanya habis dilewati dulu, lalu dipakai lagi setelah pulih. Total tunggu maksimal 55 detik.
 
 ## Fitur AI: Ruang Uji (31 Des 2026)
 

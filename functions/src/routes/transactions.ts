@@ -5,7 +5,7 @@ import { ApiError } from "../errors";
 import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { extractTransactions } from "../services/ai/extract";
-import { generateJson } from "../services/ai/gemini";
+import { createSavedAi } from "../services/ai/saved-answers";
 import { detectDuplicateTransaction } from "../services/finance";
 import {
   getOwnerNames,
@@ -31,7 +31,10 @@ router.post(
   requireAuth,
   handle(async (req, res) => {
     const uid = String(res.locals.uid);
-    const input = validateInput(extractTransactionsSchema, req.body ?? {});
+    const { forceNew, ...input } = validateInput(
+      extractTransactionsSchema,
+      req.body ?? {}
+    );
 
     const ownerNames =
       input.sourceType === "wa_chat_txt" ? await getOwnerNames(uid) : [];
@@ -41,12 +44,14 @@ router.post(
         ? (await getSavedProfile(uid))?.businessName
         : undefined;
 
+    const ai = createSavedAi(uid, forceNew);
     const result = await extractTransactions(
       input,
       { today: getTodayWib(), ownerNames, businessName },
-      generateJson
+      ai.generateJson
     );
-    res.json(result);
+    await ai.save();
+    res.json({ ...result, isReused: ai.isReused() });
   })
 );
 

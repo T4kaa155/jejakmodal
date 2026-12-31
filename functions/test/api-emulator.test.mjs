@@ -101,7 +101,10 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     assert.deepEqual([early.status, early.json.error.status], [400, "FAILED_PRECONDITION"]);
 
     answer = { readable: true, reviews };
-    const second = await api("/importReviews", { source: "gofood", files });
+    const ulang = await api("/importReviews", { source: "gofood", files });
+    assert.deepEqual([ulang.json.isReused, ulang.json.totalReviews], [true, 9], "kiriman sama tidak dibaca ulang");
+    const second = await api("/importReviews", { source: "gofood", files, forceNew: true });
+    assert.equal(second.json.isReused, false);
     assert.deepEqual([second.json.addedCount, second.json.skippedCount, second.json.totalReviews], [3, 9, 12]);
 
     const persona = (name, reviewIds) => ({ name, summary: "s", priceSensitivity: "low", likes: [], complaints: [], reviewIds, quotes: [] });
@@ -109,7 +112,11 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     const built = await api("/buildPersonas");
     assert.equal(built.status, 200);
     const saved = await db.collection("users").doc(uid).collection("personas").doc("latest").get();
-    assert.deepEqual(saved.data(), built.json);
+    assert.deepEqual({ ...saved.data(), isReused: false }, built.json);
+    answer = { rusak: true };
+    const sama2 = await api("/buildPersonas");
+    assert.deepEqual(sama2.json, { ...built.json, isReused: true }, "createdAt tetap, jadi hasil Ruang Uji masih berlaku");
+    assert.equal((await api("/buildPersonas", { forceNew: true })).status, 503);
 
     const harga = { type: "price_change", description: "Naikin harga", currentPrice: 12000, newPrice: 14000 };
     const react = (personaId, reaction) => ({ personaId, reaction, reason: "alasan", quoteIds: [] });
@@ -127,9 +134,14 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     assert.equal((await api("/createPromo", { testId: "takada" })).status, 404);
     const dibuat = await api("/createPromo", { testId: promo.json.testId, channel: "instagram" });
     assert.equal(dibuat.status, 200);
-    const { testId, channel, ...isi } = dibuat.json;
+    const { testId, channel, isReused, ...isi } = dibuat.json;
+    assert.equal(isReused, false);
     const tersimpan = await db.collection("users").doc(uid).collection("idea_tests").doc(testId).get();
     assert.deepEqual(tersimpan.data().promos, { [channel]: isi });
+
+    answer = { rusak: true };
+    const promoSama = await api("/createPromo", { testId, channel });
+    assert.deepEqual([promoSama.json.isReused, promoSama.json.promos], [true, isi.promos]);
 
     const mulai = "2026-11-01";
     const hari = (i) => new Date(Date.parse("2026-10-04") + i * 864e5).toISOString().slice(0, 10);
@@ -151,14 +163,60 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     assert.equal(baru.status, 503, "forceNew bertanya lagi ke AI");
 
     answer = { personas: [persona("A", ["r1", "r2"]), persona("B", ["r3"])], wishes: [] };
-    await api("/buildPersonas");
+    await api("/buildPersonas", { forceNew: true });
     const basi = await api("/createPromo", { testId });
     assert.match(basi.json.error.message, /diperbarui/);
 
     const deleted = await api("/deleteAccountData");
+    assert.ok(deleted.json.deleted.aiAnswers > 0);
+    assert.equal((await db.collection("users").doc(uid).collection("ai_answers").get()).size, 0);
     const { reviews: nReviews, personas: nPersonas, ideaTests } = deleted.json.deleted;
     assert.deepEqual([nReviews, nPersonas, ideaTests], [12, 1, 3]);
     assert.equal((await api("/testIdea", harga)).json.error.status, "FAILED_PRECONDITION");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("nota yang sama tidak dibaca ulang, dan jawaban gagal tidak disimpan", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  let answer, calls = 0;
+  globalThis.fetch = (url, init) => {
+    if (!String(url).includes("generativelanguage")) return realFetch(url, init);
+    calls++;
+    return Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  };
+  try {
+    const nota = { sourceType: "receipt_img", files: [{ mimeType: "image/png", dataBase64: "aGFp" }] };
+    answer = { readable: false, transactions: [] };
+    assert.equal((await api("/extractTransactions", nota)).status, 422);
+    answer = { readable: true, transactions: [{ date: "2026-12-01", type: "expense", amount: 1000, category: "Lainnya", description: "Es", channel: "cash", confidence: 0.9, evidence: "Es", sellerName: "Toko" }] };
+    const baca = await api("/extractTransactions", nota);
+    const lagi = await api("/extractTransactions", nota);
+    assert.deepEqual([calls, baca.json.isReused, lagi.json.isReused], [2, false, true]);
+    assert.deepEqual(lagi.json.transactions, baca.json.transactions);
+
+    const saved = db.collection("users").doc(uid).collection("ai_answers");
+    const [doc] = (await saved.get()).docs;
+    await doc.ref.update({ expiresAt: "2026-01-01T00:00:00.000Z" });
+    assert.equal((await api("/extractTransactions", nota)).json.isReused, false, "sudah kedaluwarsa");
+    await saved.doc("lama").set({ answer: "{}", expiresAt: "2026-01-01T00:00:00.000Z" });
+    await api("/extractTransactions", { ...nota, forceNew: true });
+    assert.equal((await saved.doc("lama").get()).exists, false, "yang kedaluwarsa dibersihkan");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("error AI menyebut berapa lama harus menunggu", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) =>
+    String(url).includes("generativelanguage") ? Promise.resolve(new Response("{}", { status: 503 })) : realFetch(url, init);
+  try {
+    const res = await api("/extractTransactions", { sourceType: "qris_mutation", text: "QRIS 50.000" });
+    assert.deepEqual([res.status, res.json.error.status, res.json.error.retryAfterSeconds], [503, "UNAVAILABLE", 60]);
   } finally {
     globalThis.fetch = realFetch;
   }

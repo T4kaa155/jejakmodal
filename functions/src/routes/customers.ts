@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { Router } from "express";
 import { getTodayWib } from "../dates";
 import { ApiError } from "../errors";
@@ -8,6 +9,7 @@ import { findReusableTest, testIdea } from "../services/ai/ideas";
 import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
+import { createSavedAi } from "../services/ai/saved-answers";
 import { calculateIdeaFinance } from "../services/finance";
 import { compareRealSales } from "../services/real-result";
 import {
@@ -19,6 +21,7 @@ import {
 } from "../store";
 import { IdeaTest, PersonaSet, PromoSet, RealResult, Review } from "../types";
 import {
+  buildPersonasSchema,
   compareRealSalesSchema,
   createPromoSchema,
   importReviewsSchema,
@@ -32,15 +35,20 @@ router.post(
   requireAuth,
   handle(async (req, res) => {
     const uid = String(res.locals.uid);
-    const input = validateInput(importReviewsSchema, req.body ?? {});
+    const { forceNew, ...input } = validateInput(
+      importReviewsSchema,
+      req.body ?? {}
+    );
 
     const ownerNames =
       input.source === "wa_chat" ? await getOwnerNames(uid) : [];
+    const ai = createSavedAi(uid, forceNew);
     const { reviews, warnings } = await extractReviews(
       input,
       { today: getTodayWib(), ownerNames },
-      generateJson
+      ai.generateJson
     );
+    await ai.save();
 
     const collection = getUserRef(uid).collection("reviews");
     const unique = [...new Map(reviews.map((r) => [r.id, r])).values()];
@@ -66,6 +74,7 @@ router.post(
       totalReviews: total.data().count,
       reviews: added,
       warnings,
+      isReused: ai.isReused(),
     });
   })
 );
@@ -73,8 +82,9 @@ router.post(
 router.post(
   "/buildPersonas",
   requireAuth,
-  handle(async (_req, res) => {
+  handle(async (req, res) => {
     const uid = String(res.locals.uid);
+    const { forceNew } = validateInput(buildPersonasSchema, req.body ?? {});
     const reviews = await getLatestReviews(uid);
     if (reviews.length < MIN_REVIEWS) {
       throw new ApiError(
@@ -84,12 +94,23 @@ router.post(
       );
     }
 
-    const result: PersonaSet = {
-      ...(await buildPersonas(reviews, generateJson)),
-      createdAt: new Date().toISOString(),
-    };
-    await getUserRef(uid).collection("personas").doc("latest").set(result);
-    res.json(result);
+    const ai = createSavedAi(uid, forceNew);
+    const built = await buildPersonas(reviews, ai.generateJson);
+    await ai.save();
+
+    const personaRef = getUserRef(uid).collection("personas").doc("latest");
+    if (ai.isReused()) {
+      // createdAt tidak diganti kalau isinya sama, supaya hasil Ruang Uji tetap berlaku.
+      const saved = (await personaRef.get()).data() as PersonaSet | undefined;
+      if (saved && isDeepStrictEqual({ ...built, createdAt: saved.createdAt }, saved)) {
+        res.json({ ...saved, isReused: true });
+        return;
+      }
+    }
+
+    const result: PersonaSet = { ...built, createdAt: new Date().toISOString() };
+    await personaRef.set(result);
+    res.json({ ...result, isReused: ai.isReused() });
   })
 );
 
@@ -152,7 +173,10 @@ router.post(
   requireAuth,
   handle(async (req, res) => {
     const uid = String(res.locals.uid);
-    const { testId, channel } = validateInput(createPromoSchema, req.body ?? {});
+    const { testId, channel, forceNew } = validateInput(
+      createPromoSchema,
+      req.body ?? {}
+    );
 
     const userRef = getUserRef(uid);
     const testRef = userRef.collection("idea_tests").doc(testId);
@@ -183,17 +207,19 @@ router.post(
       );
     }
 
+    const ai = createSavedAi(uid, forceNew);
     const result: PromoSet = {
       ...(await createPromo(
         ideaTest,
         personaSet,
         { channel, businessName: profile?.businessName },
-        generateJson
+        ai.generateJson
       )),
       createdAt: new Date().toISOString(),
     };
+    await ai.save();
     await testRef.update({ [`promos.${channel}`]: result });
-    res.json({ testId, channel, ...result });
+    res.json({ testId, channel, ...result, isReused: ai.isReused() });
   })
 );
 
