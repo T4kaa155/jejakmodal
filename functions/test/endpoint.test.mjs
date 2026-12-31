@@ -7,7 +7,7 @@ process.env.GEMINI_API_KEY = "kunci-tes";
 const require = createRequire(import.meta.url);
 const { app } = require("../lib/app.js");
 const { getAuth } = require("firebase-admin/auth");
-const { DocumentReference, Query } = require("firebase-admin/firestore");
+const { DocumentReference, Firestore, Query } = require("firebase-admin/firestore");
 
 const realFetch = globalThis.fetch;
 let server;
@@ -24,6 +24,7 @@ before(async () => {
   getAuth().verifyIdToken = async () => ({ uid: "u1" });
   mock.method(DocumentReference.prototype, "get", async () => ({ data: () => ({ businessName: "Dapur Rina" }) }));
   mock.method(Query.prototype, "get", async () => { throw new Error("tanpa database"); });
+  mock.method(Firestore.prototype, "runTransaction", async () => { throw new Error("tanpa database"); });
   globalThis.fetch = async (_url, init) => {
     sentToGemini = init.body;
     const answer = {

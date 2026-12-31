@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { DocumentReference } from "firebase-admin/firestore";
 import { db, getUserRef } from "../../firebase";
-import { generateJson, GenerateJson, GeminiRequest } from "./gemini";
+import { GenerateJson, GeminiRequest } from "./gemini";
+import { createUserAi } from "./user-ai";
 
 /** Isi nota cuma perlu sebentar. Persona dan promo lebih lama supaya hasilnya konsisten. */
 const KEEP_DAYS: Record<GeminiRequest["task"], number> = { read: 1, think: 30 };
@@ -22,6 +23,7 @@ export interface SavedAi {
 /** Permintaan yang persis sama memakai jawaban tersimpan, tanpa memakai kuota Gemini. */
 export function createSavedAi(uid: string, forceNew: boolean): SavedAi {
   const collection = getUserRef(uid).collection("ai_answers");
+  const askGemini = createUserAi(uid);
   let isReused = false;
   let pending: { ref: DocumentReference; data: SavedAnswer } | undefined;
 
@@ -39,7 +41,7 @@ export function createSavedAi(uid: string, forceNew: boolean): SavedAi {
         }
       }
 
-      const answer = await generateJson(request);
+      const answer = await askGemini(request);
       const expiresAt = new Date(Date.now() + KEEP_DAYS[request.task] * 86_400_000);
       pending = {
         ref,

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { createPromo, findUnknownClaims } = require("../lib/services/ai/promo.js");
+const { createPromo, findComplaintMentions, findUnknownClaims } = require("../lib/services/ai/promo.js");
 const { createPromoSchema } = require("../lib/validators.js");
 
 const persona = (id, name) => ({
@@ -83,4 +83,23 @@ test("input promo divalidasi", () => {
   assert.equal(ok({ testId: "abc" }), true);
   assert.equal(createPromoSchema.parse({ testId: "abc" }).channel, "whatsapp");
   assert.deepEqual([ok({}), ok({ testId: "a/b" }), ok({ testId: "a", channel: "tiktok" })], [false, false, false]);
+});
+
+test("caption yang menyinggung keluhan pembeli ditandai", async () => {
+  const idea = { type: "promo", description: "Beli 5 nasi kotak gratis 1", menuName: "Nasi kotak ayam" };
+  const cek = (caption, ...complaints) => findComplaintMentions(caption, idea, complaints);
+  assert.deepEqual(cek("Pesan nasi kotak, kemasannya rapi!", "kotaknya penyok"), ["kemasannya"]);
+  assert.deepEqual(cek("Siap antar tepat waktu", "kadang telat"), ["antar", "tepat"]);
+  assert.deepEqual(cek("Sambalnya mantap", "sambal kurang pedas"), ["sambalnya"]);
+  assert.deepEqual(cek("Nasi kotak ayam enak buat acara keluarga", "nasi agak keras", "harga naik", "ongkir"), []);
+  assert.deepEqual(cek("Turun dari harga lama Rp15.000", "antarnya lama"), []);
+
+  assert.deepEqual(cek("Enak dan pas buat rapat atau seminar, bagi semua", "Kotak penyok dan kuah bocor", "Porsi pas atau kurang, bagi semua"), []);
+  assert.deepEqual(cek("Cocok untuk anak-anak dan anak kos", "Kepedasan untuk anak"), []);
+  assert.deepEqual(cek("Nasi kotak dengan kotaknya yang rapi", "Kotak penyok"), ["kotaknya"]);
+  assert.deepEqual(cek("Dusnya kuat, box rapi", "dus penyok"), ["dusnya", "box"]);
+
+  const { promos, warnings } = await buat({ per_1: "Ongkir murah", per_2: "Yuk pesan" });
+  assert.deepEqual([promos[0].needsCheck, promos[1].needsCheck], [["ongkir"], []]);
+  assert.ok(warnings.some((w) => /dikeluhkan/.test(w)));
 });

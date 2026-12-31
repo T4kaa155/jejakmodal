@@ -29,6 +29,21 @@ const CLAIM_WORDS = [
   "kirim",
 ];
 
+/** Kata yang membahas hal yang sama, supaya keluhan "kotak penyok" cocok dengan "kemasan rapi". */
+const TOPICS = [
+  ["kemas", "kotak", "dus", "box", "bungkus", "wadah", "packing", "penyok", "tumpah", "bocor"],
+  ["antar", "diantar", "kirim", "dikirim", "kurir", "driver", "ongkir", "telat", "terlambat", "lambat", "tepat", "cepat"],
+];
+/** Terlalu umum untuk menandakan bahwa caption membahas keluhan. */
+const COMMON_WORDS = new Set(
+  ("yang dari untuk buat dengan sama saat waktu kalau karena tapi juga jadi bisa ada tidak nggak enggak gak ga belum " +
+    "sudah udah masih selalu sering kadang agak lebih kurang terlalu banget sangat sekali banyak sedikit dikit " +
+    "besar kecil lama datang minta pesan beli makan suka harga naik turun baru hari kali acara orang teman keluarga rumah " +
+    "kantor pembeli pelanggan warung toko menu usaha atau serta saja bagi oleh pada dalam seperti sampai " +
+    "sekarang tetap tanpa cukup makin pernah harus punya cuma hanya malah semua satu lagi biar bikin " +
+    "kami kita kamu kakak anda mereka anak agar supaya setiap tiap paling langsung selama").split(" ")
+);
+
 const RESPONSE_SCHEMA = {
   type: "object",
   properties: {
@@ -131,6 +146,42 @@ export function findUnknownClaims(caption: string, idea: Idea): string[] {
   return [...new Set([...numbers, ...words])];
 }
 
+function toStems(text: string): Array<{ word: string; stem: string }> {
+  return (squash(text).match(/\p{L}{3,}/gu) ?? [])
+    .map((word) => {
+      const base = word.length > 5 ? word.replace(/nya$/, "") : word;
+      return { word, stem: base.length > 5 ? base.replace(/an$/, "") : base };
+    })
+    .filter(
+      ({ word, stem }) =>
+        // Kata 3 huruf biasanya kata sambung, misal "dan", kecuali yang ada di TOPICS.
+        (word.length > 3 || TOPICS.some((topic) => topic.includes(word))) &&
+        !COMMON_WORDS.has(word) &&
+        !COMMON_WORDS.has(stem)
+    );
+}
+
+/** Kata di caption yang menyinggung hal yang pernah dikeluhkan, misal "kemasannya". */
+export function findComplaintMentions(
+  caption: string,
+  idea: Idea,
+  complaints: string[]
+): string[] {
+  const complained = new Set(complaints.flatMap(toStems).map(({ stem }) => stem));
+  for (const topic of TOPICS) {
+    if (topic.some((word) => complained.has(word))) {
+      topic.forEach((word) => complained.add(word));
+    }
+  }
+  const inIdea = new Set(
+    toStems(`${idea.description} ${idea.menuName ?? ""}`).map(({ word }) => word)
+  );
+  const mentions = toStems(caption)
+    .filter(({ word, stem }) => complained.has(stem) && !inIdea.has(word))
+    .map(({ word }) => word);
+  return [...new Set(mentions)];
+}
+
 function placeBusinessName(caption: string, businessName?: string): string {
   if (businessName && !caption.includes(BUSINESS_NAME_TAG)) {
     return `${caption}\n\n${businessName}`;
@@ -183,18 +234,24 @@ export async function createPromo(
     )
   );
 
+  let hasUnknownClaim = false;
+  let mentionsComplaint = false;
   const promos = targets.map((persona): Promo => {
     const found = answer.data?.promos.find((p) => p.personaId === persona.id);
     if (!found) {
       throw new AiError("UNAVAILABLE", "Jawaban AI tidak lengkap. Coba lagi.");
     }
     const caption = redactNumbers(found.caption);
+    const claims = findUnknownClaims(caption, idea);
+    const mentions = findComplaintMentions(caption, idea, data.jangan_diklaim);
+    if (claims.length > 0) hasUnknownClaim = true;
+    if (mentions.length > 0) mentionsComplaint = true;
     return {
       personaId: persona.id,
       name: persona.name,
       caption: placeBusinessName(caption, options.businessName),
       reason: redactNumbers(found.reason),
-      needsCheck: findUnknownClaims(caption, idea),
+      needsCheck: [...new Set([...claims, ...mentions])],
     };
   });
 
@@ -204,9 +261,14 @@ export async function createPromo(
       "Hasil Ruang Uji ide ini masih \"ubah dulu\". Coba ke sedikit pembeli dulu sebelum disebar."
     );
   }
-  if (promos.some((promo) => promo.needsCheck.length > 0)) {
+  if (hasUnknownClaim) {
     warnings.push(
       "Ada caption yang menyebut angka atau janji di luar idemu. Cek dulu sebelum disebar."
+    );
+  }
+  if (mentionsComplaint) {
+    warnings.push(
+      "Ada caption yang menyinggung hal yang pernah dikeluhkan pembeli. Pastikan sudah diperbaiki sebelum disebar."
     );
   }
   if (idea.currentPrice !== undefined && idea.newPrice !== undefined) {

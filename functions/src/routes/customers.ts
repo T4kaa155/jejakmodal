@@ -4,12 +4,12 @@ import { getTodayWib } from "../dates";
 import { ApiError } from "../errors";
 import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
-import { generateJson } from "../services/ai/gemini";
 import { findReusableTest, testIdea } from "../services/ai/ideas";
 import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
 import { createSavedAi } from "../services/ai/saved-answers";
+import { createUserAi } from "../services/ai/user-ai";
 import { calculateIdeaFinance } from "../services/finance";
 import { compareRealSales } from "../services/real-result";
 import {
@@ -155,7 +155,7 @@ router.post(
       idea,
       personaSet,
       reviews,
-      generateJson,
+      createUserAi(uid),
       savedTests
     );
     const testRef = userRef.collection("idea_tests").doc();

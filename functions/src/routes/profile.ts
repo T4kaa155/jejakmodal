@@ -76,6 +76,7 @@ router.post(
       deleteCollectionDocs(userRef.collection("personas")),
       deleteCollectionDocs(userRef.collection("idea_tests")),
       deleteCollectionDocs(userRef.collection("ai_answers")),
+      deleteCollectionDocs(userRef.collection("ai_usage")),
     ]);
     const profileSnap = await userRef.get();
     const deletedProfile = profileSnap.exists;

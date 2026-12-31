@@ -285,6 +285,8 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Transaksinya be
 
 **Hemat kuota AI:** `/extractTransactions`, `/importReviews`, `/buildPersonas`, dan `/createPromo` memakai jawaban AI yang tersimpan kalau kirimannya persis sama. Balasannya membawa `isReused: true`. Kirim `forceNew: true` untuk tombol seperti "Baca ulang" atau "Buat lagi". Jawaban untuk nota, chat, mutasi, dan ulasan berlaku di hari yang sama, sedangkan persona dan promo 30 hari. Kalau `/buildPersonas` memakai jawaban tersimpan dan hasilnya sama dengan persona sekarang, `createdAt` tidak berubah, jadi hasil Ruang Uji tetap berlaku. `/testIdea` punya aturan sendiri, lihat bagiannya.
 
+**Batas per user:** tiap user bisa meminta jawaban baru dari AI maksimal 100 kali per hari (WIB), dihitung dari semua fitur AI. Lewat dari itu dibalas `429 RESOURCE_EXHAUSTED` dengan `retryAfterSeconds` sampai tengah malam. Jawaban tersimpan dan panggilan yang gagal karena Gemini sedang gangguan tidak dihitung. Batasnya bisa diubah lewat environment variable `AI_DAILY_LIMIT`.
+
 Yang disimpan adalah jawaban AI, bukan foto atau chat aslinya. Tempatnya di `users/{uid}/ai_answers`, tidak bisa dibaca dari aplikasi, dan ikut terhapus oleh `/deleteAccountData`. Yang sudah kedaluwarsa dihapus saat ada jawaban baru yang disimpan.
 
 **Privasi:** di chat WA, nama pengirim dan nomor HP disamarkan di server sebelum dikirim ke Gemini. Yang belum bisa disamarkan otomatis: nama orang lain yang disebut di isi chat, nama di mutasi, dan tulisan di gambar.
@@ -448,6 +450,7 @@ Menulis satu caption untuk tiap persona dari ide yang sudah diuji di Ruang Uji.
 ```
 - Kelompok yang reaksinya `"leave"` tidak dibuatkan caption.
 - `needsCheck` berisi angka atau janji di caption yang tidak ada di ide, misal `["20%", "ongkir"]`. Tandai caption itu dan minta user mengeceknya sebelum disalin. Pengecekan janjinya cuma untuk kata yang umum, seperti gratis, diskon, halal, dijamin, dan tepat waktu. Janji yang ditulis dengan kata lain bisa lolos, jadi user tetap perlu membaca captionnya.
+- `needsCheck` juga berisi kata di caption yang menyinggung hal yang pernah dikeluhkan pembeli, misal `"kemasannya"` kalau ada keluhan kotak penyok. Pengecekannya dari kecocokan kata, jadi bisa ada yang lolos atau kelebihan menandai. Captionnya sendiri tidak diubah.
 - Hasilnya tersimpan di dokumen ide yang sama (`users/{uid}/idea_tests/{testId}`, kolom `promos.whatsapp` atau `promos.instagram`) dan menimpa versi sebelumnya. Aplikasi ini tidak mengirim promonya, user yang menyalin sendiri.
 - Nama usaha tidak dikirim ke Gemini. Server yang memasangnya ke caption.
 - **Error:** `404 NOT_FOUND` kalau `testId` tidak ada. `400 FAILED_PRECONDITION` kalau hasil idenya `"stop"`, atau persona sudah dibuat ulang sejak ide diuji.
