@@ -279,6 +279,8 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Transaksinya be
 
 **Jenis nota:** untuk `receipt_img`, server membandingkan nama toko di nota dengan `businessName` di profil. Kalau sama jadi `"income"`, selain itu `"expense"`. Kalau nama tokonya tidak terbaca atau profil belum diisi, tetap `"expense"` tapi jadi draft dan ada peringatannya.
 
+**Nama barang di nota:** kalau ditulis tangan atau kurang jelas, `warnings` menyebut nama barang yang perlu dicocokkan user dengan notanya. Total dan statusnya tidak terpengaruh.
+
 **Nota tanpa tanggal:** ditandai `isDateGuessed: true`. Saat disimpan, nota ini dicocokkan dengan nota lain dari nominal dan nama barangnya, dengan jarak tanggal maksimal 90 hari. Kalau cocok, ditahan sebagai duplikat walaupun tanggalnya beda.
 
 **Error tambahan:** `413 PAYLOAD_TOO_LARGE`, `422 UNREADABLE_INPUT`, `429 RESOURCE_EXHAUSTED`, `503 UNAVAILABLE`.

@@ -11,6 +11,7 @@ import { AiSource, squash, toGeminiParts } from "./source";
 const MAX_TRANSACTIONS = 200;
 const REVIEW_THRESHOLD = 0.85;
 const UNCERTAIN = 0.5;
+const MAX_ITEMS_SHOWN = 5;
 
 export interface ExtractInput extends AiSource {
   sourceType: Exclude<SourceType, "manual">;
@@ -67,6 +68,12 @@ const RESPONSE_SCHEMA = {
             description:
               "Khusus nota: nama toko atau usaha yang mengeluarkan nota, bukan nama pembeli. null kalau tidak tertulis",
           },
+          uncertainItems: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "Khusus nota: nama barang di description yang ditulis tangan atau tidak terbaca jelas. Kosong kalau semuanya tercetak jelas",
+          },
         },
         required: [
           "date",
@@ -78,6 +85,7 @@ const RESPONSE_SCHEMA = {
           "confidence",
           "evidence",
           "sellerName",
+          "uncertainItems",
         ],
       },
     },
@@ -92,7 +100,7 @@ const aiResponseSchema = z.object({
 
 const SOURCE_RULES: Record<ExtractInput["sourceType"], string> = {
   receipt_img:
-    "Sumbernya foto nota. Satu nota jadi satu transaksi sebesar TOTAL akhirnya, bukan satu transaksi per barang. Isi type dengan expense. Salin nama toko yang mengeluarkan nota ke sellerName.",
+    "Sumbernya foto nota. Satu nota jadi satu transaksi sebesar TOTAL akhirnya, bukan satu transaksi per barang. Isi type dengan expense. Salin nama toko yang mengeluarkan nota ke sellerName. Salin nama barang sesuai tulisannya, jangan diganti barang lain yang mirip. Nama barang yang ditulis tangan atau tidak terbaca jelas wajib dimasukkan ke uncertainItems.",
   wa_chat_txt:
     "Sumbernya chat WhatsApp antara Penjual dan Pembeli. Catat hanya pesanan yang sudah disepakati atau dibayar. Lewati tanya harga, tawar-menawar, dan pesanan yang batal. Kalau satu pesanan dibahas berkali-kali atau dibayar bertahap, jangan dihitung dobel. Format tanggal chat adalah hari/bulan/tahun.",
   qris_mutation:
@@ -109,7 +117,7 @@ function buildInstruction(
     `Hari ini ${today}. Tidak ada transaksi di masa depan.`,
     "Pahami singkatan rupiah: 20rb = 20000, 1,5jt = 1500000, 245.000 = 245000.",
     "Jangan mengarang. Kalau tanggal tidak tertulis, isi null. Kalau nominal tidak terbaca, jangan catat transaksinya.",
-    "Kalau cara bayarnya tidak tertulis, isi channel dengan unknown. Jangan menebak cash.",
+    "Isi channel dari tulisan cara bayarnya, termasuk yang cuma satu kata: Cash atau Tunai berarti cash, QRIS berarti qris, Transfer berarti transfer. Kalau tidak ada tulisan seperti itu, isi unknown. Jangan menebak cash.",
     "Kategori: Penjualan, Bahan Baku, Kemasan, Operasional, Gaji, atau Lainnya.",
     "description berisi barang dan jumlahnya secara singkat, tanpa nama orang, nomor HP, atau nomor rekening.",
     "Turunkan confidence kalau tulisan buram, nominal ditebak, atau belum jelas sudah dibayar.",
@@ -189,6 +197,7 @@ export async function extractTransactions(
   let channelGuessed = 0;
   let typeGuessed = 0;
   let dropped = 0;
+  const uncertainItems = new Set<string>();
 
   for (const item of answer.data.transactions) {
     let confidence =
@@ -249,6 +258,11 @@ export async function extractTransactions(
     if (!isProven) unproven++;
     if (!channelIsKnown) channelGuessed++;
     if (typeIsUnclear) typeGuessed++;
+    if (receipt && Array.isArray(item.uncertainItems)) {
+      for (const name of item.uncertainItems.map(asText)) {
+        if (name) uncertainItems.add(name.slice(0, 60));
+      }
+    }
     transactions.push({ ...valid.data, sourceId, evidence });
   }
 
@@ -271,6 +285,12 @@ export async function extractTransactions(
   if (typeGuessed > 0) {
     warnings.push(
       `${typeGuessed} nota belum jelas jenisnya, jadi sementara dicatat sebagai pengeluaran. Kalau itu nota penjualan usahamu, ubah jadi pemasukan.`
+    );
+  }
+  if (uncertainItems.size > 0) {
+    const names = [...uncertainItems].slice(0, MAX_ITEMS_SHOWN);
+    warnings.push(
+      `Nama barang ini ditulis tangan atau kurang jelas, jadi bisa salah baca: ${names.map((name) => `"${name}"`).join(", ")}${uncertainItems.size > names.length ? ", dan lainnya" : ""}. Cocokkan dengan notanya.`
     );
   }
   if (dropped > 0) {

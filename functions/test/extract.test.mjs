@@ -195,3 +195,13 @@ test("panggilan Gemini: error diterjemahkan", async () => {
   delete process.env.GEMINI_API_KEY;
   await assert.rejects(ask(), { code: "UNAVAILABLE" });
 });
+
+test("nama barang yang ditulis tangan diberi peringatan, tanpa mengubah statusnya", async () => {
+  const nota = { sourceType: "receipt_img", files: [{ mimeType: "image/png", dataBase64: "aGFp" }] };
+  const { warnings } = await run([item({ uncertainItems: ["Meteran 5 mtr", "Meteran 5 mtr", " "] })], nota);
+  assert.equal(warnings.filter((w) => w.includes('salah baca: "Meteran 5 mtr". Cocokkan')).length, 1);
+  const jelas = await run([item({ uncertainItems: [] })], nota);
+  assert.ok(!jelas.warnings.some((w) => w.includes("Nama barang")));
+  const chat = await run([item({ uncertainItems: ["x"] })]);
+  assert.deepEqual([chat.warnings, chat.transactions[0].status], [[], "confirmed"], "cuma untuk nota");
+});
