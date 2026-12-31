@@ -9,7 +9,7 @@ const MAX_QUOTES = 3;
 /** Cukup untuk menjawab, tanpa membuat jawabannya lambat. */
 const MAX_REVIEWS = 100;
 /** Ulasan cuma menceritakan yang sudah terjadi, jadi pengandaian selalu tebakan. */
-const HYPOTHETICAL = /\b(?:kalau|kalo|klo|jika|andai|andaikan|seandainya|misal|misalnya)\b/i;
+const HYPOTHETICAL = /\b(?:kalau|kalo|klo|jika|andai|andaikan|seandainya|misal|misalnya|bila)\b/i;
 const UNKNOWN_ANSWER =
   "Belum ada ulasan yang membahas itu, jadi aku belum bisa jawab. Coba tanyakan langsung ke pembelimu.";
 
@@ -47,6 +47,7 @@ const INSTRUCTION = [
   "Jawab dengan sudut pandang aku, bahasa sehari-hari, singkat, dan jujur. Kalau ada keluhan, sampaikan apa adanya.",
   "Jawab hanya dari ulasan dan ciri kelompok ini. Jangan mengarang pengalaman, umur, pekerjaan, harga, atau angka.",
   "Kalau ulasannya tidak membahas hal yang ditanyakan, isi canAnswer dengan false.",
+  "Khusus pengandaian soal harga, porsi, menu, atau promo: isi canAnswer dengan true dan beri tebakan dari kepekaan harga, kesukaan, dan keluhan kelompok ini. Awali dengan kata kayaknya.",
   "Jangan menulis sering atau selalu kalau cuma satu ulasan yang menyebutnya.",
   "Isi evidence dengan potongan ulasan yang benar-benar mendukung jawabannya, disalin persis.",
   "Jangan memastikan akan membeli atau berhenti membeli. Itu cuma bisa diuji dengan penjualan asli.",

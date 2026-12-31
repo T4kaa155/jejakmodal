@@ -48,7 +48,7 @@ test("jawaban kosong padahal bisa dijawab tetap dianggap gagal", async () => {
 });
 
 test("pertanyaan pengandaian selalu tebakan walau ada kutipannya", async () => {
-  for (const question of ["Kalau harganya naik gimana?", "Misalnya ada menu baru, mau coba?"]) {
+  for (const question of ["Kalau harganya naik gimana?", "Misalnya ada menu baru, mau coba?", "Bila porsinya ditambah gimana?"]) {
     const hasil = await tanya(jawab(), { question });
     assert.deepEqual([hasil.basis, hasil.quotes.length], ["guess", 1], question);
   }
