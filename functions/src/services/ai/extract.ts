@@ -52,7 +52,11 @@ const RESPONSE_SCHEMA = {
           amount: { type: "number", description: "Rupiah tanpa titik, misal 245000" },
           category: { type: "string" },
           description: { type: "string" },
-          channel: { type: "string", enum: ["cash", "qris", "transfer"] },
+          channel: {
+            type: "string",
+            enum: ["cash", "qris", "transfer", "unknown"],
+            description: "unknown kalau cara bayarnya tidak tertulis",
+          },
           confidence: { type: "number", description: "0 sampai 1" },
           evidence: { type: "string", description: "Potongan teks asli, disalin persis" },
         },
@@ -96,6 +100,7 @@ function buildInstruction(
     `Hari ini ${today}. Tidak ada transaksi di masa depan.`,
     "Pahami singkatan rupiah: 20rb = 20000, 1,5jt = 1500000, 245.000 = 245000.",
     "Jangan mengarang. Kalau tanggal tidak tertulis, isi null. Kalau nominal tidak terbaca, jangan catat transaksinya.",
+    "Kalau cara bayarnya tidak tertulis, isi channel dengan unknown. Jangan menebak cash.",
     "Kategori: Penjualan, Bahan Baku, Kemasan, Operasional, Gaji, atau Lainnya.",
     "description berisi barang dan jumlahnya secara singkat, tanpa nama orang, nomor HP, atau nomor rekening.",
     "Turunkan confidence kalau tulisan buram, nominal ditebak, atau belum jelas sudah dibayar.",
@@ -174,6 +179,7 @@ export async function extractTransactions(
   const transactions: ExtractedTransaction[] = [];
   let dateGuessed = 0;
   let unproven = 0;
+  let channelGuessed = 0;
   let dropped = 0;
 
   for (const item of answer.data.transactions) {
@@ -195,6 +201,10 @@ export async function extractTransactions(
       (evidence !== "" && sourceForEvidence.includes(squash(evidence)));
     if (!isProven) confidence = Math.min(confidence, UNCERTAIN);
 
+    // Data transaksi wajib punya cara bayar, jadi diisi tunai dulu sampai user mengecek.
+    const channelIsKnown = item.channel !== "unknown";
+    if (!channelIsKnown) confidence = Math.min(confidence, UNCERTAIN);
+
     const amount =
       typeof item.amount === "number" ? Math.round(item.amount) : NaN;
     const valid = transactionInputSchema.safeParse({
@@ -203,7 +213,7 @@ export async function extractTransactions(
       amount,
       category: asText(item.category) || "Lainnya",
       description: asText(item.description).slice(0, 300),
-      channel: item.channel,
+      channel: channelIsKnown ? item.channel : "cash",
       sourceType: input.sourceType,
       sourceId,
       confidence,
@@ -216,6 +226,7 @@ export async function extractTransactions(
 
     if (!dateIsUsable) dateGuessed++;
     if (!isProven) unproven++;
+    if (!channelIsKnown) channelGuessed++;
     transactions.push({ ...valid.data, sourceId, evidence });
   }
 
@@ -228,6 +239,11 @@ export async function extractTransactions(
   if (unproven > 0) {
     warnings.push(
       `${unproven} transaksi buktinya tidak ketemu di teks asli. Tolong dicek.`
+    );
+  }
+  if (channelGuessed > 0) {
+    warnings.push(
+      `${channelGuessed} transaksi cara bayarnya tidak tertulis, jadi sementara diisi tunai. Tolong dicek.`
     );
   }
   if (dropped > 0) {

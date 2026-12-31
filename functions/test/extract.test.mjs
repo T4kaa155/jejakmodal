@@ -82,6 +82,13 @@ test("tanggal kosong, ngawur, atau di masa depan jadi draft", async () => {
   assert.match(warnings[0], /^4 transaksi tanggalnya/);
 });
 
+test("cara bayar yang tidak tertulis jadi draft, bukan langsung tunai", async () => {
+  const { transactions, warnings } = await run([item({ channel: "unknown" })]);
+  assert.equal(transactions[0].channel, "cash");
+  assert.equal(transactions[0].status, "draft");
+  assert.match(warnings[0], /^1 transaksi cara bayarnya/);
+});
+
 test("bukti yang tidak ada di chat bikin transaksi jadi draft", async () => {
   const { transactions } = await run([item({ evidence: "transfer 9 juta" })]);
   assert.equal(transactions[0].status, "draft");
