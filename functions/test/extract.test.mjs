@@ -150,7 +150,7 @@ const reply = (status, body) => {
     return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
   };
 };
-const ask = () => generateJson({ systemInstruction: "s", parts: [{ text: "t" }], schema: {} });
+const ask = () => generateJson({ systemInstruction: "s", parts: [{ text: "t" }], schema: {}, task: "think" });
 
 test("panggilan Gemini: jawaban normal", async () => {
   reply(200, { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "mikir", thought: true }, { text: '{"a":1}' }] } }] });

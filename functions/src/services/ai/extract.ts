@@ -3,17 +3,16 @@ import { z } from "zod";
 import { isRealDate } from "../../dates";
 import { SourceType } from "../../types";
 import { transactionInputSchema } from "../../validators";
-import { AiError, GeminiPart, GenerateJson } from "./gemini";
+import { AiError, GenerateJson } from "./gemini";
 import { redactChat, redactNumbers } from "./redact";
+import { AiSource, squash, toGeminiParts } from "./source";
 
 const MAX_TRANSACTIONS = 200;
 const REVIEW_THRESHOLD = 0.85;
 const UNCERTAIN = 0.5;
 
-export interface ExtractInput {
+export interface ExtractInput extends AiSource {
   sourceType: Exclude<SourceType, "manual">;
-  files?: Array<{ mimeType: string; dataBase64: string }>;
-  text?: string;
 }
 
 export interface ExtractContext {
@@ -119,10 +118,6 @@ export function createSourceId(input: ExtractInput): string {
   return `src_${hash.digest("hex").slice(0, 16)}`;
 }
 
-function squash(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
 function asText(value: unknown): string {
   return typeof value === "string" ? redactNumbers(value).trim() : "";
 }
@@ -140,21 +135,12 @@ export async function extractTransactions(
         ? redactChat(input.text, { ownerNames: context.ownerNames }).text
         : redactNumbers(input.text);
 
-  const parts: GeminiPart[] = (input.files ?? []).map((file) => ({
-    inlineData: { mimeType: file.mimeType, data: file.dataBase64 },
-  }));
-  parts.push({
-    text:
-      sentText === undefined
-        ? "Catat transaksi dari gambar di atas."
-        : `Catat transaksi dari data berikut.\n<data>\n${sentText}\n</data>`,
-  });
-
   const answer = aiResponseSchema.safeParse(
     await generateJson({
       systemInstruction: buildInstruction(input.sourceType, context.today),
-      parts,
+      parts: toGeminiParts(input.files, sentText, "Catat transaksi"),
       schema: RESPONSE_SCHEMA,
+      task: "read",
     })
   );
   if (!answer.success) {

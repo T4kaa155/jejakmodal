@@ -29,6 +29,16 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow write: if false;
       }
+
+      // Ulasan pembeli dan persona: hasil bacaan AI, ditulis lewat API backend
+      match /reviews/{reviewId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+      match /personas/{personaId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
     }
 
     // Tolak semua akses ke koleksi lain yang tidak terdaftar

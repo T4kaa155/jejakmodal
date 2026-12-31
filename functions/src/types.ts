@@ -97,3 +97,41 @@ export interface LoanTargetInput {
   targetPlafond?: number;
   targetTenorMonths?: number;
 }
+
+export type Level = "low" | "medium" | "high";
+export type ReviewSource =
+  | "gofood"
+  | "grabfood"
+  | "shopeefood"
+  | "wa_chat"
+  | "manual";
+
+export interface Review {
+  id: string;
+  source: ReviewSource;
+  text: string;
+  rating: number | null;
+  date: string | null;
+  sentiment: "positive" | "mixed" | "negative";
+  menus: string[];
+  createdAt: string;
+}
+
+export interface Persona {
+  id: string;
+  name: string;
+  share: number; // porsi dari ulasan, bukan dari seluruh pembeli
+  summary: string;
+  priceSensitivity: Level;
+  likes: string[];
+  complaints: string[];
+  quotes: Array<{ reviewId: string; text: string }>;
+}
+
+export interface PersonaSet {
+  reviewCount: number;
+  confidenceLevel: Level;
+  personas: Persona[];
+  wishes: Array<{ text: string; count: number; reviewIds: string[] }>;
+  createdAt: string;
+}

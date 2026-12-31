@@ -267,3 +267,64 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Belum menyimpan
 **Environment Variables di Vercel:** `GEMINI_API_KEY` (wajib) dan `GEMINI_MODEL` (opsional, default `gemini-3.8-flash`).
 
 **Tes:** `cd functions && npm test` (memakai jawaban Gemini tiruan, tidak butuh API key).
+
+## Fitur AI: Ulasan jadi Persona (31 Des 2026)
+
+### `POST /importReviews` *(Endpoint ke-10)*
+Membaca screenshot ulasan atau chat WA, lalu **menyimpan** ulasannya tanpa nama pembeli.
+
+**Body:** `source` (`"gofood"`, `"grabfood"`, `"shopeefood"`, `"wa_chat"`, atau `"manual"`) dan salah satu dari `files` atau `text`, dengan aturan yang sama seperti `/extractTransactions`.
+
+**Response `200`:**
+```json
+{
+  "addedCount": 1,
+  "skippedCount": 0,
+  "totalReviews": 24,
+  "reviews": [
+    {
+      "id": "rev_9f2c1a7b03de4512",
+      "source": "gofood",
+      "text": "Enak sih, tapi kalau naik lagi mending masak sendiri",
+      "rating": 4,
+      "date": "2026-12-18",
+      "sentiment": "mixed",
+      "menus": ["Nasi kotak ayam"],
+      "createdAt": "2026-12-31T12:00:00.000Z"
+    }
+  ],
+  "warnings": []
+}
+```
+- `reviews` hanya berisi ulasan baru. `skippedCount` adalah ulasan yang sudah pernah masuk (sumber, tulisan, rating, dan tanggalnya sama).
+- `rating` dan `date` bernilai `null` kalau tidak kelihatan. `sentiment`: `"positive"`, `"mixed"`, atau `"negative"`.
+
+### `POST /buildPersonas` *(Endpoint ke-11)*
+Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok pembeli. Body `{}`. Hasilnya menimpa versi lama di `users/{uid}/personas/latest`, yang boleh dibaca langsung dari Firestore. Kalau ulasan kurang dari 10, dibalas `400 FAILED_PRECONDITION`.
+
+**Response `200`:**
+```json
+{
+  "reviewCount": 24,
+  "confidenceLevel": "low",
+  "personas": [
+    {
+      "id": "per_1",
+      "name": "Anak kos hemat",
+      "share": 0.55,
+      "summary": "Pesan porsi satuan dan paling peka sama harga.",
+      "priceSensitivity": "high",
+      "likes": ["porsi banyak"],
+      "complaints": ["ongkir"],
+      "quotes": [{ "reviewId": "rev_9f2c1a7b03de4512", "text": "kalau naik lagi mending masak sendiri" }]
+    }
+  ],
+  "wishes": [{ "text": "Paket hemat tanpa minum", "count": 1, "reviewIds": ["rev_9f2c1a7b03de4512"] }],
+  "createdAt": "2026-12-31T12:00:00.000Z"
+}
+```
+- Contoh di atas cuma menampilkan satu persona. `share` dihitung server dari jumlah ulasan, dan totalnya selalu 1.
+- `quotes` selalu ada dan sudah dicek ke ulasan asli.
+- `confidenceLevel`: `"low"` di bawah 30 ulasan, `"medium"` di bawah 100, selebihnya `"high"`.
+
+**Lainnya:** `/deleteAccountData` ikut menghapus `reviews` dan `personas`. `firestore.rules` berubah, jadi perlu di-deploy ulang ke Firebase. Membaca nota, chat, dan ulasan memakai `GEMINI_FAST_MODEL` (default `gemini-3.5-flash-lite`), sedangkan persona memakai `GEMINI_MODEL`. Kalau model itu gagal atau belum menjawab dalam 12 detik, model satunya ikut dipanggil dan jawaban tercepat yang dipakai. Total tunggu maksimal 55 detik.

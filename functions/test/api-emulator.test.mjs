@@ -69,3 +69,39 @@ test("skor dari bulan lalu dihitung ulang saat dashboard dibuka", opts, async ()
   assert.ok(json.latestScore.totalScore > 1);
   assert.equal((await scores.doc("latest").get()).data().totalScore, json.latestScore.totalScore);
 });
+
+test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  let answer;
+  globalThis.fetch = (url, init) =>
+    String(url).includes("generativelanguage")
+      ? Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }))
+      : realFetch(url, init);
+  try {
+    const reviews = Array.from({ length: 12 }, (_, i) => ({ text: `Ulasan ${i + 1}`, rating: 5, date: null, sentiment: "positive", menus: [] }));
+    const files = [{ mimeType: "image/png", dataBase64: "aGFp" }];
+    answer = { readable: true, reviews: reviews.slice(0, 9) };
+    const first = await api("/importReviews", { source: "gofood", files });
+    assert.deepEqual([first.json.addedCount, first.json.skippedCount, first.json.totalReviews], [9, 0, 9]);
+
+    const early = await api("/buildPersonas");
+    assert.deepEqual([early.status, early.json.error.status], [400, "FAILED_PRECONDITION"]);
+
+    answer = { readable: true, reviews };
+    const second = await api("/importReviews", { source: "gofood", files });
+    assert.deepEqual([second.json.addedCount, second.json.skippedCount, second.json.totalReviews], [3, 9, 12]);
+
+    const persona = (name, reviewIds) => ({ name, summary: "s", priceSensitivity: "low", likes: [], complaints: [], reviewIds, quotes: [] });
+    answer = { personas: [persona("A", ["r1", "r2"]), persona("B", ["r3"])], wishes: [] };
+    const built = await api("/buildPersonas");
+    assert.equal(built.status, 200);
+    const saved = await db.collection("users").doc(uid).collection("personas").doc("latest").get();
+    assert.deepEqual(saved.data(), built.json);
+
+    const deleted = await api("/deleteAccountData");
+    assert.deepEqual([deleted.json.deleted.reviews, deleted.json.deleted.personas], [12, 1]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

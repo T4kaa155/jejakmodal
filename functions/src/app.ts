@@ -6,7 +6,9 @@ import { CollectionReference, FieldValue, getFirestore } from "firebase-admin/fi
 import { getCurrentMonthKeyWib, getTodayWib } from "./dates";
 import {
   MonthlySummary,
+  PersonaSet,
   ReadinessScore,
+  Review,
   Transaction,
   UserProfile,
 } from "./types";
@@ -21,11 +23,18 @@ import { calculateReadinessScore } from "./services/scoring";
 import { extractTransactions } from "./services/ai/extract";
 import { AiError, AiErrorCode, generateJson } from "./services/ai/gemini";
 import {
+  buildPersonas,
+  MAX_REVIEWS_READ,
+  MIN_REVIEWS,
+} from "./services/ai/personas";
+import { extractReviews } from "./services/ai/reviews";
+import {
   addTransactionsSchema,
   confirmTransactionsSchema,
   deleteAccountDataSchema,
   deleteTransactionSchema,
   extractTransactionsSchema,
+  importReviewsSchema,
   simulateKurSchema,
   updateTransactionSchema,
   userProfileSchema,
@@ -417,6 +426,15 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
   }
 });
 
+/** Nama penjual di chat WA, supaya AI tahu mana pesan dari penjual. */
+async function getOwnerNames(uid: string): Promise<string[]> {
+  const profileSnap = await db.collection("users").doc(uid).get();
+  const profile = profileSnap.data() as Partial<UserProfile> | undefined;
+  return [profile?.ownerName, profile?.businessName].filter(
+    (name): name is string => Boolean(name)
+  );
+}
+
 // Membaca nota, chat WA, atau mutasi QRIS. Hasilnya belum disimpan: user mengecek
 // dulu, lalu frontend mengirimnya ke /addTransactions.
 router.post(
@@ -427,14 +445,8 @@ router.post(
       const uid = String(res.locals.uid);
       const input = validateInput(extractTransactionsSchema, req.body ?? {});
 
-      let ownerNames: string[] = [];
-      if (input.sourceType === "wa_chat_txt") {
-        const profileSnap = await db.collection("users").doc(uid).get();
-        const profile = profileSnap.data() as Partial<UserProfile> | undefined;
-        ownerNames = [profile?.ownerName, profile?.businessName].filter(
-          (name): name is string => Boolean(name)
-        );
-      }
+      const ownerNames =
+        input.sourceType === "wa_chat_txt" ? await getOwnerNames(uid) : [];
 
       const result = await extractTransactions(
         input,
@@ -447,6 +459,79 @@ router.post(
     }
   }
 );
+
+router.post("/importReviews", requireAuth, async (req: Request, res: Response) => {
+  try {
+    const uid = String(res.locals.uid);
+    const input = validateInput(importReviewsSchema, req.body ?? {});
+
+    const ownerNames =
+      input.source === "wa_chat" ? await getOwnerNames(uid) : [];
+    const { reviews, warnings } = await extractReviews(
+      input,
+      { today: getTodayWib(), ownerNames },
+      generateJson
+    );
+
+    const collection = db.collection("users").doc(uid).collection("reviews");
+    const unique = [...new Map(reviews.map((r) => [r.id, r])).values()];
+    const snaps =
+      unique.length > 0
+        ? await db.getAll(...unique.map((r) => collection.doc(r.id)))
+        : [];
+    const createdAt = new Date().toISOString();
+    const added: Review[] = unique
+      .filter((_, index) => !snaps[index].exists)
+      .map((review) => ({ ...review, createdAt }));
+
+    if (added.length > 0) {
+      const batch = db.batch();
+      for (const review of added) batch.set(collection.doc(review.id), review);
+      await batch.commit();
+    }
+    const total = await collection.count().get();
+
+    res.json({
+      addedCount: added.length,
+      skippedCount: reviews.length - added.length,
+      totalReviews: total.data().count,
+      reviews: added,
+      warnings,
+    });
+  } catch (err) {
+    handleError(res, err);
+  }
+});
+
+router.post("/buildPersonas", requireAuth, async (_req: Request, res: Response) => {
+  try {
+    const userRef = db.collection("users").doc(String(res.locals.uid));
+    const snap = await userRef
+      .collection("reviews")
+      .orderBy("createdAt", "desc")
+      .limit(MAX_REVIEWS_READ)
+      .get();
+    if (snap.size < MIN_REVIEWS) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        `Butuh minimal ${MIN_REVIEWS} ulasan, sekarang baru ada ${snap.size}.`
+      );
+    }
+
+    const result: PersonaSet = {
+      ...(await buildPersonas(
+        snap.docs.map((doc) => doc.data() as Review),
+        generateJson
+      )),
+      createdAt: new Date().toISOString(),
+    };
+    await userRef.collection("personas").doc("latest").set(result);
+    res.json(result);
+  } catch (err) {
+    handleError(res, err);
+  }
+});
 
 router.post(
   "/confirmTransactions",
@@ -727,13 +812,19 @@ router.post(
       );
 
       const userRef = db.collection("users").doc(uid);
-      const [deletedTransactions, deletedSummaries, deletedScores] =
-        await Promise.all([
-          deleteCollectionDocs(userRef.collection("transactions")),
-          deleteCollectionDocs(userRef.collection("monthly_summaries")),
-          deleteCollectionDocs(userRef.collection("readiness_scores")),
-        ]);
-
+      const [
+        deletedTransactions,
+        deletedSummaries,
+        deletedScores,
+        deletedReviews,
+        deletedPersonas,
+      ] = await Promise.all([
+        deleteCollectionDocs(userRef.collection("transactions")),
+        deleteCollectionDocs(userRef.collection("monthly_summaries")),
+        deleteCollectionDocs(userRef.collection("readiness_scores")),
+        deleteCollectionDocs(userRef.collection("reviews")),
+        deleteCollectionDocs(userRef.collection("personas")),
+      ]);
       const profileSnap = await userRef.get();
       const deletedProfile = profileSnap.exists;
       if (deletedProfile) {
@@ -755,6 +846,8 @@ router.post(
           transactions: deletedTransactions,
           monthlySummaries: deletedSummaries,
           readinessScores: deletedScores,
+          reviews: deletedReviews,
+          personas: deletedPersonas,
           authUser: authDeleted,
         },
       });
