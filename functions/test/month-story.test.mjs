@@ -94,6 +94,9 @@ test("awal bulan memakai bulan lalu, kecuali datanya kosong", () => {
 test("tulisan AI dipakai kalau angkanya benar, diganti kalau karangan", async () => {
   const facts = compareMonth(oktNov, "2026-11", "2026-12-20");
   let sent;
+  let aturan;
+  await tellMonthStory(facts, "Kuliner", async (req) => { aturan = req.systemInstruction; return { headline: "a", story: "b", nextStep: "c" }; });
+  assert.doesNotMatch(aturan, /tanggal yang sama/, "bulan yang selesai dibandingkan penuh");
   const cerita = (answer) => tellMonthStory(facts, "Kuliner", async (req) => { sent = JSON.stringify(req); return answer; });
   const bagus = { headline: "Omzet naik, tapi belanja naik lebih cepat", story: "Omzetmu Rp6.600.000, naik 10%.", nextStep: "Cek harga bahan baku." };
   assert.deepEqual(await cerita(bagus), bagus);

@@ -19,12 +19,15 @@ const RESPONSE_SCHEMA = {
 const aiText = z.string().trim().min(1);
 const aiResponseSchema = z.object({ headline: aiText, story: aiText, nextStep: aiText });
 
+/** Cuma dikirim untuk bulan berjalan, karena AI pernah memakainya di bulan yang sudah selesai. */
+const PARTIAL_RULE =
+  "Bulan ini belum selesai: sebutkan tanggal terakhir di periode. Kalau ada pembanding, bilang bahwa itu tanggal yang sama di bulan sebelumnya.";
+
 const INSTRUCTION = [
   "Kamu menceritakan kondisi uang usaha satu bulan ke pemilik UMKM Indonesia yang tidak terbiasa membaca laporan.",
   "Semua angka dan perbandingan sudah dihitung sistem. Kalau menyebut angka, salin persis dari data. Jangan menghitung sendiri atau membulatkan.",
   "Dahulukan isi sorotan. Jangan menyebut masalah yang tidak ada di data.",
   "Data tidak menjelaskan penyebabnya. Jangan mengarang penyebab, sarankan apa yang perlu dicek.",
-  "Kalau bulannya belum selesai, sebutkan tanggal terakhir di periode. Kalau ada pembanding, bilang bahwa itu tanggal yang sama di bulan sebelumnya.",
   "Kalau data tidak berisi pembanding, jangan membahas perbandingan sama sekali, termasuk bahwa pembandingnya tidak ada.",
   "Kalau usahanya rugi, bilang rugi dengan jelas.",
   "Kalau transaksinya masih sedikit atau tidak ada pembanding, jangan menyimpulkan naik atau turun. Ajak melengkapi catatan.",
@@ -88,7 +91,9 @@ export async function tellMonthStory(
     await generateFromData(
       generateJson,
       {
-        systemInstruction: INSTRUCTION,
+        systemInstruction: facts.isPartial
+          ? `${INSTRUCTION}\n${PARTIAL_RULE}`
+          : INSTRUCTION,
         parts: [{ text: `Ceritakan bulan ini.\n<data>\n${JSON.stringify(data)}\n</data>` }],
         schema: RESPONSE_SCHEMA,
         task: "think",
