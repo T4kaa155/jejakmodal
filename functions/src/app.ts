@@ -364,6 +364,7 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
       const confidence = tx.confidence ?? 1;
       const candidate: Transaction = {
         date: tx.date,
+        ...(tx.isDateGuessed ? { isDateGuessed: true } : {}),
         monthKey: tx.date.slice(0, 7),
         type: tx.type,
         amount: Math.round(tx.amount),
@@ -430,10 +431,16 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
   }
 });
 
+async function getSavedProfile(
+  uid: string
+): Promise<Partial<UserProfile> | undefined> {
+  const profileSnap = await db.collection("users").doc(uid).get();
+  return profileSnap.data() as Partial<UserProfile> | undefined;
+}
+
 /** Nama penjual di chat WA, supaya AI tahu mana pesan dari penjual. */
 async function getOwnerNames(uid: string): Promise<string[]> {
-  const profileSnap = await db.collection("users").doc(uid).get();
-  const profile = profileSnap.data() as Partial<UserProfile> | undefined;
+  const profile = await getSavedProfile(uid);
   return [profile?.ownerName, profile?.businessName].filter(
     (name): name is string => Boolean(name)
   );
@@ -452,9 +459,14 @@ router.post(
       const ownerNames =
         input.sourceType === "wa_chat_txt" ? await getOwnerNames(uid) : [];
 
+      const businessName =
+        input.sourceType === "receipt_img"
+          ? (await getSavedProfile(uid))?.businessName
+          : undefined;
+
       const result = await extractTransactions(
         input,
-        { today: getTodayWib(), ownerNames },
+        { today: getTodayWib(), ownerNames, businessName },
         generateJson
       );
       res.json(result);
@@ -792,6 +804,7 @@ router.post("/updateTransaction", requireAuth, async (req: Request, res: Respons
     if (changes.date !== undefined) {
       updates.date = changes.date;
       updates.monthKey = changes.date.slice(0, 7);
+      updates.isDateGuessed = FieldValue.delete();
     }
     if (changes.type !== undefined) updates.type = changes.type;
     if (changes.amount !== undefined) updates.amount = Math.round(changes.amount);

@@ -217,6 +217,7 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 | Field | Tipe | Wajib | Aturan / Nilai yang Diterima |
 |---|---|---|---|
 | `date` | `string` | Ya | Format ketat `"YYYY-MM-DD"` |
+| `isDateGuessed` | `boolean` | Tidak | `true` kalau tanggal tidak tertulis di nota dan diisi hari ini. Kirim balik apa adanya, dan hapus kalau user sudah mengubah tanggalnya |
 | `type` | `string` | Ya | `"income"` atau `"expense"` |
 | `amount` | `number` | Ya | Rupiah, angka positif (tanpa `"Rp"` atau titik), maks `1000000000` |
 | `category` | `string` | Ya | Misal `"Penjualan"`, `"Bahan Baku"`, `"Operasional"` |
@@ -259,6 +260,10 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Belum menyimpan
 - `text`: isi ekspor chat WA atau mutasi, maksimal 200.000 karakter.
 
 **Response `200`:** `{ sourceId, transactions, warnings }`. Isi `transactions` sama dengan format `/addTransactions`, ditambah `evidence` (potongan teks asli, otomatis diabaikan saat disimpan). `warnings` berisi kalimat yang perlu ditampilkan ke user.
+
+**Jenis nota:** untuk `receipt_img`, server membandingkan nama toko di nota dengan `businessName` di profil. Kalau sama jadi `"income"`, selain itu `"expense"`. Kalau nama tokonya tidak terbaca atau profil belum diisi, tetap `"expense"` tapi jadi draft dan ada peringatannya.
+
+**Nota tanpa tanggal:** ditandai `isDateGuessed: true`. Saat disimpan, nota ini dicocokkan dengan nota lain dari nominal dan nama barangnya, dengan jarak tanggal maksimal 90 hari. Kalau cocok, ditahan sebagai duplikat walaupun tanggalnya beda.
 
 **Error tambahan:** `413 PAYLOAD_TOO_LARGE`, `422 UNREADABLE_INPUT`, `429 RESOURCE_EXHAUSTED`, `503 UNAVAILABLE`.
 

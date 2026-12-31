@@ -53,6 +53,18 @@ test("nota yang dikirim ulang ditahan, lalu bisa dikonfirmasi user", opts, async
   assert.equal("duplicateOf" in res.json.transaction, false);
 });
 
+test("nota tanpa tanggal ketahuan sama dengan struknya", opts, async () => {
+  const nota = (extra) => tx({ type: "expense", channel: "cash", sourceType: "receipt_img", amount: 18000, description: "FL280 60x120", ...extra });
+  const first = await api("/addTransactions", { transactions: [nota({ sourceId: "src_a", isDateGuessed: true, confidence: 0.5 })] });
+  const [saved] = first.json.transactions;
+  assert.equal(saved.isDateGuessed, true);
+  const second = await api("/addTransactions", { transactions: [nota({ sourceId: "src_b", date: "2026-11-23" })] });
+  assert.equal(second.json.transactions[0].duplicateOf, saved.id);
+
+  const res = await api("/updateTransaction", { transactionId: saved.id, date: "2026-11-20" });
+  assert.equal("isDateGuessed" in res.json.transaction, false, "tanggal sudah dibetulkan user");
+});
+
 test("tiga pesanan WA dan satu QRIS: cuma satu yang ditahan", opts, async () => {
   const wa = tx({ sourceType: "wa_chat_txt", channel: "transfer" });
   const res = await api("/addTransactions", { transactions: [tx(), wa, wa, wa] });

@@ -56,6 +56,7 @@ export function calculateMonthlySummaries(
 }
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_UNDATED_GAP_DAYS = 90;
 
 /** File yang persis sama diupload ulang. Tanggalnya bisa terbaca beda oleh AI. */
 function isSameFile(newTx: Transaction, tx: Transaction): boolean {
@@ -75,6 +76,32 @@ function isResend(newTx: Transaction, tx: Transaction): boolean {
     newTx.sourceType === tx.sourceType &&
     newTx.date === tx.date &&
     newTx.amount === tx.amount
+  );
+}
+
+/** Apakah ada nama barang atau ukuran yang sama. "FL 280" dan "FL280" dianggap cocok. */
+function hasSharedItem(a: Transaction, b: Transaction): boolean {
+  const target = b.description.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return a.description
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((word) => word.length >= 3 && target.includes(word));
+}
+
+/** Nota tanpa tanggal, misal nota tulis tangan dan struk dari satu pembelian. */
+function isUndatedMatch(newTx: Transaction, tx: Transaction): boolean {
+  if (newTx.sourceType !== "receipt_img" || tx.sourceType !== "receipt_img") {
+    return false;
+  }
+  if (!newTx.isDateGuessed && !tx.isDateGuessed) return false;
+
+  const dayGap = Math.abs(
+    new Date(newTx.date).getTime() - new Date(tx.date).getTime()
+  );
+  return (
+    dayGap <= MAX_UNDATED_GAP_DAYS * ONE_DAY_MS &&
+    newTx.amount === tx.amount &&
+    (hasSharedItem(newTx, tx) || hasSharedItem(tx, newTx))
   );
 }
 
@@ -113,6 +140,7 @@ export function detectDuplicateTransaction(
   const match =
     savedTxs.find((tx) => isSameFile(newTx, tx)) ??
     savedTxs.find((tx) => isFree(tx) && isResend(newTx, tx)) ??
+    allTxs.find((tx) => isFree(tx) && isUndatedMatch(newTx, tx)) ??
     allTxs.find((tx) => isFree(tx) && isCrossSourceMatch(newTx, tx));
 
   return match

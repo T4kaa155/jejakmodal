@@ -28,6 +28,7 @@ export type TransactionStatus = "draft" | "confirmed";
 export interface Transaction {
   id?: string;
   date: string;                
+  isDateGuessed?: boolean; // tanggal tidak tertulis di nota, diisi hari ini
   monthKey: string;            
   type: TransactionType;       
   amount: number;              

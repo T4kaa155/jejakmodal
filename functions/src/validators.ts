@@ -50,6 +50,7 @@ export const userProfileSchema = z.object({
 
 export const transactionInputSchema = z.object({
   date: pastDate("Tanggal transaksi"),
+  isDateGuessed: z.boolean().optional(),
   type: z.enum(["income", "expense"]),
   amount: z
     .number()

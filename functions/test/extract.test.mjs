@@ -119,6 +119,28 @@ test("gambar tak terbaca ditolak", async () => {
   assert.deepEqual(request.parts[0], { inlineData: { mimeType: "image/jpeg", data: "aGFp" } });
 });
 
+test("jenis nota ditentukan dari nama penjual, bukan tebakan AI", async () => {
+  const input = { sourceType: "receipt_img", files: [{ mimeType: "image/jpeg", dataBase64: "aGFp" }] };
+  const nota = async (sellerName, type = "income", businessName = "Dapur Rina") => {
+    const { transactions, warnings } = await extractTransactions(input, { today: TODAY, businessName }, async () => ({
+      readable: true, transactions: [item({ type, sellerName, channel: "cash" })],
+    }));
+    return [transactions[0].type, transactions[0].category, transactions[0].status, warnings.some((w) => /jenisnya/.test(w))];
+  };
+  assert.deepEqual(await nota("Ety Meuble"), ["expense", "Lainnya", "confirmed", false], "toko lain");
+  assert.deepEqual(await nota("DAPUR RINA - Katering", "expense"), ["income", "Penjualan", "confirmed", false], "nota usaha sendiri");
+  assert.deepEqual(await nota(null), ["expense", "Lainnya", "draft", true], "nama penjual tidak ada");
+  assert.deepEqual(await nota("Dapur"), ["expense", "Lainnya", "draft", true], "nama cuma mirip sebagian");
+  assert.deepEqual(await nota("Ety Meuble", "income", ""), ["expense", "Lainnya", "draft", true], "profil belum diisi");
+  assert.deepEqual(await nota("Variety Store", "income", "Ety"), ["expense", "Lainnya", "confirmed", false], "potongan kata tidak dihitung cocok");
+});
+
+test("tanggal tebakan ditandai supaya duplikatnya bisa dicek", async () => {
+  const { transactions } = await run([item({ date: null }), item()]);
+  const saved = addTransactionsSchema.parse({ transactions }).transactions;
+  assert.deepEqual(saved.map((t) => t.isDateGuessed), [true, undefined]);
+});
+
 test("sourceId stabil untuk isi yang sama", () => {
   const a = { sourceType: "qris_mutation", text: "abc" };
   assert.equal(createSourceId(a), createSourceId({ ...a, text: " abc\n" }));

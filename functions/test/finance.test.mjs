@@ -74,6 +74,17 @@ test("nota yang sama diupload dua kali ditahan sebagai duplikat", () => {
   assert.deepEqual(kirim(saved, [nota("n5", { sourceId: "src_3", date: "2026-12-11" })]), [false], "nota hari lain");
 });
 
+test("nota dengan tanggal tebakan dicocokkan dari nominal dan barang", () => {
+  const nota = (id, extra) => tx({ id, type: "expense", amount: 18000, sourceType: "receipt_img", sourceId: id, ...extra });
+  const tebakan = (id, extra) => nota(id, { date: "2026-12-31", isDateGuessed: true, description: "FL 280 60x120 1x", ...extra });
+  const struk = (id, extra) => nota(id, { date: "2026-11-23", description: "FL280 ukuran 60X120", ...extra });
+  assert.deepEqual([kirim([tebakan("a")], [struk("b")]), kirim([struk("a")], [tebakan("b")])], [[true], [true]]);
+  assert.deepEqual(kirim([], [tebakan("a"), struk("b")]), [false, true], "difoto bareng");
+  const beda = [{ description: "Kertas HVS" }, { amount: 20000 }, { date: "2026-06-01" }, { type: "income" }];
+  for (const extra of beda) assert.deepEqual(kirim([tebakan("a")], [struk("b", extra)]), [false], JSON.stringify(extra));
+  assert.deepEqual(kirim([tebakan("a", { isDateGuessed: undefined })], [struk("b")]), [false], "tanggalnya sama-sama jelas");
+});
+
 test("satu QRIS hanya menahan satu dari tiga pesanan WA bernominal sama", () => {
   const saved = [tx({ id: "q1" })];
   assert.deepEqual(kirim(saved, [wa("w1"), wa("w2"), wa("w3")]), [true, false, false]);
