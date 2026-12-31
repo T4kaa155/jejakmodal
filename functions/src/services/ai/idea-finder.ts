@@ -283,6 +283,18 @@ export async function suggestIdeas(
   return [];
 }
 
+/** Kutipan persona dan ulasan utuhnya bisa sama-sama dipilih AI, cukup tampil satu. */
+function isFirstQuote(
+  item: SuggestedIdea["evidence"][number],
+  index: number,
+  all: SuggestedIdea["evidence"]
+): boolean {
+  if (!item.isQuote) return true;
+  return !all
+    .slice(0, index)
+    .some((other) => other.isQuote && other.reviewIds[0] === item.reviewIds[0]);
+}
+
 interface IdeaContext {
   personaSet: PersonaSet;
   evidence: Map<string, SuggestedIdea["evidence"][number]>;
@@ -346,7 +358,7 @@ async function findIdeas(
     ideas.push({
       idea,
       reason: isReasonSafe ? reason : DEFAULT_REASON,
-      evidence: proof.slice(0, MAX_EVIDENCE),
+      evidence: proof.filter(isFirstQuote).slice(0, MAX_EVIDENCE),
       personas: personaSet.personas
         .filter((persona) => item.personaIds.includes(persona.id))
         .map(({ id, name }) => ({ personaId: id, name })),

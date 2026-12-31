@@ -33,6 +33,14 @@ test("ide membawa bukti asli dan bisa langsung dikirim ke Ruang Uji", async () =
   assert.deepEqual(hasil.personas, [{ personaId: "per_1", name: "Anak kos" }]);
 });
 
+test("satu ulasan cuma tampil sekali sebagai kutipan dan dihitung satu pembeli", async () => {
+  const ulasan = [{ id: "rev_a", text: "enak, porsinya kurang", menus: [] }];
+  const ideGanda = ide({ evidenceIds: ["q1", "u1"], reason: "Banyak pembeli bilang kurang." });
+  const [hasil] = await suggestIdeas(personaSet, ulasan, [], async () => ({ ideas: [ideGanda] }));
+  assert.deepEqual(hasil.evidence, [{ text: "porsinya kurang", reviewIds: ["rev_a"], isQuote: true }]);
+  assert.doesNotMatch(hasil.reason, /banyak/i);
+});
+
 test("ide tanpa bukti, ide kembar, dan ide yang pernah ada dibuang", async () => {
   const hasil = await cari(
     [ide({ evidenceIds: ["q99"] }), ide(), ide({ description: " beli 5 GRATIS 1 " }), ide({ description: "Paket berlima" }), ide({ description: "Lama" })],
