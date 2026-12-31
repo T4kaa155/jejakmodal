@@ -14,7 +14,7 @@ const personaSet = {
   ],
   wishes: [{ text: "Paket hemat berlima", count: 3, reviewIds: ["rev_a", "rev_c", "rev_d"] }],
 };
-const reviews = [{ text: "nasi kotak 12rb masih oke", menus: ["Nasi kotak"] }];
+const reviews = [{ id: "rev_h", text: "nasi kotak 12rb masih oke", menus: ["Nasi kotak"] }];
 const ide = (over = {}) => ({
   type: "promo", description: "Beli 5 gratis 1", menuName: "Nasi kotak", currentPrice: null, newPrice: null,
   reason: "Pembeli minta paket patungan.", evidenceIds: ["w1", "q1"], personaIds: ["per_1"], ...over,
@@ -97,8 +97,8 @@ test("ide lama yang cuma diganti kata-katanya dibuang, ide di bawahnya naik", as
     lama("Harga Nasi kotak turun dari Rp12.000 jadi Rp11.000", { type: "price_change", currentPrice: 12000, newPrice: 11000 }),
   ];
   const hasil = await cari([
-    ide({ type: "new_menu", description: "Menu hemat dengan lauk telur balado" }),
-    ide({ description: "Paket keluarga isi 4 plus es teh" }),
+    ide({ type: "new_menu", description: "Menu hemat dengan lauk telur balado", sameAs: "h1" }),
+    ide({ description: "Paket keluarga isi 4 plus es teh", sameAs: "h2" }),
     ide({ description: "Paket tidak pedas porsi anak" }),
     ide({ type: "price_change", currentPrice: 12000, newPrice: 11500 }),
     ide({ description: "Diskon 20 persen khusus pelajar" }),
@@ -128,14 +128,37 @@ test("kata dasar menu diambil dari menu usahanya sendiri, bukan cuma nasi kotak"
   const kopi = ["Kopi susu", "Kopi hitam", "Es kopi susu", "Roti bakar"];
   const laundry = ["Cuci kiloan", "Cuci sepatu", "Cuci selimut"];
   const cek = async (menus, lama, baru) => {
-    const ulasan = menus.map((name) => ({ text: "enak", menus: [name] }));
+    const ulasan = menus.map((name) => ({ id: "rev_x", text: "enak", menus: [name] }));
     return (await suggestIdeas(personaSet, ulasan, [{ idea: lama }], async () => ({ ideas: [ide(baru)] }))).length;
   };
   assert.equal(await cek(kopi, menu("Kopi susu gula aren"), menu("Kopi susu pandan")), 1);
   assert.equal(await cek(laundry, menu("Cuci sepatu"), menu("Cuci karpet")), 1);
   assert.equal(await cek(laundry, menu("Cuci boneka", "Layanan cuci boneka"), menu("Cuci sepatu putih", "Layanan cuci sepatu putih")), 1);
-  assert.equal(await cek(kopi, menu("Kopi susu gula aren"), menu("Es kopi gula aren", "Kopi dengan gula aren asli")), 0);
+  assert.equal(await cek(kopi, menu("Kopi susu gula aren"), menu("Es kopi gula aren", "Kopi dengan gula aren")), 0);
+  assert.equal(await cek(laundry, menu("Gratis pewangi", "Pewangi untuk pencucian boneka"), menu("Pencucian")), 1, "satu kata yang sama belum cukup");
   assert.equal(await cek(["Bakso urat"], menu("Bakso urat keju"), menu("Bakso urat mercon")), 1, "satu menu saja");
+});
+
+test("ide yang ditandai AI sama dengan ide lama dibuang walau katanya beda", async () => {
+  const history = [{ idea: { type: "promo", description: "Gratis es teh", menuName: "Nasi kotak" } }];
+  const hasil = await cari([ide({ description: "Bonus minuman dingin", sameAs: "h1" }), ide({ description: "Paket berlima", sameAs: "h9" })], { history });
+  assert.deepEqual(hasil.map((h) => h.idea.description), ["Paket berlima"]);
+});
+
+test("kalau semuanya pengulangan, AI ditanya sekali lagi dengan ide yang ditolak", async () => {
+  const history = [{ idea: { type: "promo", description: "Beli 5 gratis 1" } }];
+  const sent = [];
+  const hasil = await suggestIdeas(personaSet, reviews, history, async (req) => {
+    sent.push(req.parts[0].text);
+    return { ideas: [sent.length === 1 ? ide({ description: "Bonus minuman dingin", sameAs: "h1" }) : ide({ description: "Paket berlima" })] };
+  });
+  assert.deepEqual([sent.length, hasil[0].idea.description], [2, "Paket berlima"]);
+  assert.match(sent[1], /Bonus minuman dingin/);
+});
+
+test("ulasan utuh bisa jadi bukti", async () => {
+  const [hasil] = await cari([ide({ evidenceIds: ["u1"] })]);
+  assert.deepEqual(hasil.evidence, [{ text: "nasi kotak 12rb masih oke", reviewIds: ["rev_h"], isQuote: true }]);
 });
 
 test("semua idenya sudah pernah diusulkan: hasilnya kosong, bukan dipaksakan", async () => {

@@ -530,6 +530,7 @@ Menjelaskan Skor Kesiapan Modal dan langkah untuk menaikkannya. **Skor dan poinn
 ```
 - Contoh di atas cuma menampilkan satu langkah. `steps` sudah urut dari yang sebaiknya dikerjakan dulu, dan kosong kalau tidak ada yang perlu diperbaiki.
 - `points` adalah tambahan skor kalau langkah itu saja yang dilakukan, atau `null` kalau belum bisa dihitung. Jangan dijumlahkan di layar, karena beberapa langkah saling memengaruhi. Pakai `potentialScore`, yaitu skor kalau semua langkah yang ada poinnya sudah dilakukan.
+- Kalau ada langkah `record_transactions` atau `set_loan_target`, sembunyikan `potentialScore`. Angkanya belum menghitung bagian yang datanya kosong, jadi terlihat terlalu kecil.
 - `nextCategory` bernilai `null` kalau sudah "Siap Ajukan".
 - Isi `id`: `record_transactions`, `separate_account`, `business_qris`, `business_license`, `identity_documents`, `tax_number`, `set_loan_target`, `lower_plafond`, `digital_sales`, `fill_missing_months`, `grow_sales`. Bisa dipakai untuk mengarahkan tombol, misal `set_loan_target` ke simulasi KUR dan `grow_sales` ke Ruang Uji.
 - Kalau AI menyebut angka yang tidak ada di data atau menjanjikan pinjaman cair, kalimat itu diganti penjelasan bawaan dari server.
