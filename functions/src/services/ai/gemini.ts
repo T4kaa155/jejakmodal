@@ -1,7 +1,8 @@
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_MODEL = "gemini-3.8-flash";
-const DEFAULT_FAST_MODEL = "gemini-3.5-flash-lite";
-// Gemini kadang macet. Lewat 12 detik model satunya ikut dipanggil, lalu dipakai
+// Gemini 3.8 Flash sering macet dan kuota gratisnya cepat habis, jadi cuma cadangan.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_BACKUP_MODEL = "gemini-3.8-flash";
+// Lewat 12 detik model cadangan ikut dipanggil, lalu dipakai
 // jawaban yang selesai duluan.
 const BACKUP_DELAY_MS = 12_000;
 const TOTAL_TIMEOUT_MS = 55_000;
@@ -14,7 +15,7 @@ export interface GeminiRequest {
   systemInstruction: string;
   parts: GeminiPart[];
   schema: object;
-  /** read: menyalin data, model cepat dulu. think: menyimpulkan, model pintar dulu. */
+  /** read: menyalin data, cukup berpikir singkat. think: menyimpulkan. */
   task: "read" | "think";
 }
 
@@ -56,6 +57,14 @@ interface GeminiResponse {
 
 const BUSY_MESSAGE = "Layanan AI sedang gangguan. Coba lagi sebentar lagi.";
 
+/** Batas kuota yang kena, misal per hari atau per menit. */
+function describeQuota(raw: string): string {
+  const limits = [...raw.matchAll(/"quota(?:Id|Value)":\s*"([^"]+)"/g)].map(
+    (match) => match[1]
+  );
+  return limits.length > 0 ? limits.join(" ") : raw.slice(0, 300);
+}
+
 async function callModel(
   model: string,
   apiKey: string,
@@ -84,11 +93,11 @@ async function callModel(
         "RESOURCE_EXHAUSTED",
         "Kuota AI sedang habis. Coba lagi nanti.",
         false,
-        detail
+        `429 ${describeQuota(raw)}`
       );
     }
-    const isRequestRejected = [400, 401, 403].includes(res.status);
-    throw new AiError("UNAVAILABLE", BUSY_MESSAGE, isRequestRejected, detail);
+    const isKeyRejected = res.status === 401 || res.status === 403;
+    throw new AiError("UNAVAILABLE", BUSY_MESSAGE, isKeyRejected, detail);
   }
 
   let parsed: GeminiResponse;
@@ -136,11 +145,8 @@ export const generateJson: GenerateJson = async (request) => {
     throw new AiError("UNAVAILABLE", "Fitur AI belum diaktifkan di server.");
   }
 
-  const smartModel = process.env.GEMINI_MODEL || DEFAULT_MODEL;
-  const fastModel = process.env.GEMINI_FAST_MODEL || DEFAULT_FAST_MODEL;
-  const isReading = request.task === "read";
-  const mainModel = isReading ? fastModel : smartModel;
-  const backupModel = isReading ? smartModel : fastModel;
+  const mainModel = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const backupModel = process.env.GEMINI_BACKUP_MODEL || DEFAULT_BACKUP_MODEL;
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: request.systemInstruction }] },
     contents: [{ role: "user", parts: request.parts }],
@@ -149,7 +155,9 @@ export const generateJson: GenerateJson = async (request) => {
       responseFormat: {
         text: { mimeType: "APPLICATION_JSON", schema: request.schema },
       },
-      ...(isReading ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
+      thinkingConfig: {
+        thinkingLevel: request.task === "read" ? "LOW" : "MEDIUM",
+      },
     },
   });
 

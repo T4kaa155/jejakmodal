@@ -5,6 +5,7 @@ import { getAuth } from "firebase-admin/auth";
 import { CollectionReference, FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getCurrentMonthKeyWib, getTodayWib } from "./dates";
 import {
+  IdeaTest,
   MonthlySummary,
   PersonaSet,
   ReadinessScore,
@@ -13,6 +14,7 @@ import {
   UserProfile,
 } from "./types";
 import {
+  calculateIdeaFinance,
   calculateMonthlySummaries,
   detectDuplicateTransaction,
   getAverageNetProfit,
@@ -22,6 +24,7 @@ import { simulateKur as runKurSimulation } from "./services/kur";
 import { calculateReadinessScore } from "./services/scoring";
 import { extractTransactions } from "./services/ai/extract";
 import { AiError, AiErrorCode, generateJson } from "./services/ai/gemini";
+import { testIdea } from "./services/ai/ideas";
 import {
   buildPersonas,
   MAX_REVIEWS_READ,
@@ -36,6 +39,7 @@ import {
   extractTransactionsSchema,
   importReviewsSchema,
   simulateKurSchema,
+  testIdeaSchema,
   updateTransactionSchema,
   userProfileSchema,
 } from "./validators";
@@ -533,6 +537,56 @@ router.post("/buildPersonas", requireAuth, async (_req: Request, res: Response) 
   }
 });
 
+router.post("/testIdea", requireAuth, async (req: Request, res: Response) => {
+  try {
+    const uid = String(res.locals.uid);
+    const idea = validateInput(testIdeaSchema, req.body ?? {});
+
+    const userRef = db.collection("users").doc(uid);
+    const [personaSnap, reviewsSnap] = await Promise.all([
+      userRef.collection("personas").doc("latest").get(),
+      userRef
+        .collection("reviews")
+        .orderBy("createdAt", "desc")
+        .limit(MAX_REVIEWS_READ)
+        .get(),
+    ]);
+    if (!personaSnap.exists) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Belum ada persona. Kumpulkan ulasan dan buat persona dulu."
+      );
+    }
+
+    const [reaction, averageNetProfit] = await Promise.all([
+      testIdea(
+        idea,
+        personaSnap.data() as PersonaSet,
+        reviewsSnap.docs.map((doc) => doc.data() as Review),
+        generateJson
+      ),
+      getRecentNetProfit(uid),
+    ]);
+    const testRef = userRef.collection("idea_tests").doc();
+    const result: IdeaTest = {
+      testId: testRef.id,
+      idea,
+      ...reaction,
+      finance: calculateIdeaFinance(
+        averageNetProfit,
+        idea.currentPrice,
+        idea.newPrice
+      ),
+      createdAt: new Date().toISOString(),
+    };
+    await testRef.set(result);
+    res.json(result);
+  } catch (err) {
+    handleError(res, err);
+  }
+});
+
 router.post(
   "/confirmTransactions",
   requireAuth,
@@ -648,6 +702,25 @@ async function handleGetDashboard(req: Request, res: Response): Promise<void> {
 
 router.get("/getDashboardSummary", requireAuth, handleGetDashboard);
 router.post("/getDashboardSummary", requireAuth, handleGetDashboard);
+
+/** null kalau belum ada transaksi yang dikonfirmasi. */
+async function getRecentNetProfit(uid: string): Promise<number | null> {
+  const snap = await db
+    .collection("users")
+    .doc(uid)
+    .collection("monthly_summaries")
+    .orderBy("monthKey", "desc")
+    .limit(7)
+    .get();
+  if (snap.empty) return null;
+
+  const summaries = snap.docs.map((doc) => doc.data() as MonthlySummary);
+  return getAverageNetProfit(
+    getScoringMonths(summaries, getCurrentMonthKeyWib()),
+    6
+  );
+}
+
 router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => {
   try {
     const uid = String(res.locals.uid);
@@ -657,20 +730,7 @@ router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => 
     );
 
     const userRef = db.collection("users").doc(uid);
-    const summariesSnap = await userRef
-      .collection("monthly_summaries")
-      .orderBy("monthKey", "desc")
-      .limit(7)
-      .get();
-
-    const summaries: MonthlySummary[] = summariesSnap.docs
-      .map((doc) => doc.data() as MonthlySummary)
-      .reverse();
-
-    const avgNetProfit = getAverageNetProfit(
-      getScoringMonths(summaries, getCurrentMonthKeyWib()),
-      6
-    );
+    const avgNetProfit = (await getRecentNetProfit(uid)) ?? 0;
     const result = runKurSimulation(
       targetPlafond,
       tenorMonths,
@@ -818,12 +878,14 @@ router.post(
         deletedScores,
         deletedReviews,
         deletedPersonas,
+        deletedIdeaTests,
       ] = await Promise.all([
         deleteCollectionDocs(userRef.collection("transactions")),
         deleteCollectionDocs(userRef.collection("monthly_summaries")),
         deleteCollectionDocs(userRef.collection("readiness_scores")),
         deleteCollectionDocs(userRef.collection("reviews")),
         deleteCollectionDocs(userRef.collection("personas")),
+        deleteCollectionDocs(userRef.collection("idea_tests")),
       ]);
       const profileSnap = await userRef.get();
       const deletedProfile = profileSnap.exists;
@@ -848,6 +910,7 @@ router.post(
           readinessScores: deletedScores,
           reviews: deletedReviews,
           personas: deletedPersonas,
+          ideaTests: deletedIdeaTests,
           authUser: authDeleted,
         },
       });

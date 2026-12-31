@@ -264,7 +264,7 @@ Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Belum menyimpan
 
 **Privasi:** di chat WA, nama pengirim dan nomor HP disamarkan di server sebelum dikirim ke Gemini. Yang belum bisa disamarkan otomatis: nama orang lain yang disebut di isi chat, nama di mutasi, dan tulisan di gambar.
 
-**Environment Variables di Vercel:** `GEMINI_API_KEY` (wajib) dan `GEMINI_MODEL` (opsional, default `gemini-3.8-flash`).
+**Environment Variables di Vercel:** `GEMINI_API_KEY` (wajib) dan `GEMINI_MODEL` (opsional, default `gemini-3.5-flash-lite`).
 
 **Tes:** `cd functions && npm test` (memakai jawaban Gemini tiruan, tidak butuh API key).
 
@@ -327,4 +327,62 @@ Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok 
 - `quotes` selalu ada dan sudah dicek ke ulasan asli.
 - `confidenceLevel`: `"low"` di bawah 30 ulasan, `"medium"` di bawah 100, selebihnya `"high"`.
 
-**Lainnya:** `/deleteAccountData` ikut menghapus `reviews` dan `personas`. `firestore.rules` berubah, jadi perlu di-deploy ulang ke Firebase. Membaca nota, chat, dan ulasan memakai `GEMINI_FAST_MODEL` (default `gemini-3.5-flash-lite`), sedangkan persona memakai `GEMINI_MODEL`. Kalau model itu gagal atau belum menjawab dalam 12 detik, model satunya ikut dipanggil dan jawaban tercepat yang dipakai. Total tunggu maksimal 55 detik.
+**Lainnya:** `/deleteAccountData` ikut menghapus `reviews` dan `personas`. `firestore.rules` berubah, jadi perlu di-deploy ulang ke Firebase. Semua fitur AI memakai `GEMINI_MODEL`. Kalau gagal atau belum menjawab dalam 12 detik, `GEMINI_BACKUP_MODEL` (default `gemini-3.8-flash`) ikut dipanggil dan jawaban tercepat yang dipakai. Total tunggu maksimal 55 detik.
+
+## Fitur AI: Ruang Uji (31 Des 2026)
+
+### `POST /testIdea` *(Endpoint ke-12)*
+Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau belum ada, dibalas `400 FAILED_PRECONDITION`.
+
+**Body:**
+```json
+{
+  "type": "price_change",
+  "description": "Naikin harga nasi kotak ayam",
+  "menuName": "Nasi kotak ayam",
+  "currentPrice": 12000,
+  "newPrice": 14000
+}
+```
+- `type`: `"price_change"`, `"new_menu"`, atau `"promo"`. `menuName` opsional.
+- `currentPrice` dan `newPrice` wajib untuk `price_change`. Untuk `promo` opsional tapi harus berpasangan. Untuk `new_menu` cukup `newPrice`.
+
+**Response `200`:**
+```json
+{
+  "testId": "k3Jd8sLq0aZx",
+  "idea": { "type": "price_change", "description": "Naikin harga nasi kotak ayam", "menuName": "Nasi kotak ayam", "currentPrice": 12000, "newPrice": 14000 },
+  "verdict": "revise",
+  "riskShare": 0.45,
+  "summary": "Anak kos kemungkinan pindah, pekerja kantoran nggak masalah.",
+  "reactions": [
+    {
+      "personaId": "per_2",
+      "name": "Anak kos hemat",
+      "share": 0.45,
+      "reaction": "leave",
+      "reason": "Selisih 2 ribu kerasa buat yang pesan tiap hari.",
+      "quotes": [{ "reviewId": "rev_9f2c1a7b03de4512", "text": "kalau naik lagi mending masak sendiri" }],
+      "isAdjusted": false
+    }
+  ],
+  "finance": {
+    "averageNetProfit": 3550000,
+    "maxCustomerLoss": 0.1429,
+    "note": "Omzet menu ini baru turun kalau lebih dari 14% pembelinya berhenti beli."
+  },
+  "suggestion": "Naik 1.000 dulu, lalu bikin paket kantoran.",
+  "confidenceLevel": "low",
+  "warnings": [],
+  "createdAt": "2026-12-31T12:00:00.000Z"
+}
+```
+- Contoh di atas cuma menampilkan satu reaksi. Aslinya ada satu untuk tiap persona.
+- `reaction`: `"stay"` (hampir semua tetap beli), `"unsure"` (sebagian berkurang atau datanya kurang), atau `"leave"` (kebanyakan pindah).
+- Untuk harga naik, server memberi reaksi minimal sesuai `priceSensitivity` persona: `"high"` minimal ragu mulai naik 25% dan pindah mulai 50%, `"medium"` 40% dan 75%, `"low"` 60% dan 100%. Angka ini **asumsi kami**, bukan hasil data. Kalau aturan ini mengubah tebakan AI, `isAdjusted` bernilai `true`.
+- `quotes` di sini bisa kosong kalau tidak ada ulasan yang langsung mendukung alasannya. Tampilkan sebagai tebakan tanpa bukti ulasan.
+- `warnings` berisi kalimat yang perlu ditampilkan, misalnya kalau harga yang diisi beda dari harga yang disebut di ulasan.
+- `riskShare` dihitung server: jumlah porsi kelompok yang pindah ditambah setengah porsi yang ragu. Tampilkan di sebelah `verdict`, karena hasil di dekat batas gampang berubah. `verdict`: sampai 20% hasilnya `"go"`, sampai 50% `"revise"`, di atas itu `"stop"`. Untuk harga naik, batas `"go"` ikut `maxCustomerLoss` kalau lebih kecil dari 20%, jadi hasilnya tidak pernah `"go"` saat omzet menunya diperkirakan turun. Harga turun paling bagus `"revise"`, karena omzetnya baru aman kalau pembelinya bertambah. Porsi kelompok berasal dari ulasan dan dianggap mewakili pembeli.
+- `averageNetProfit` bernilai `null` kalau belum ada transaksi. `maxCustomerLoss` cuma ada untuk kenaikan harga, dan `note` bernilai `null` kalau tidak ada dua harga untuk dibandingkan. Hitungannya dari omzet, belum termasuk modal bahan.
+- Layar hasil wajib menulis bahwa ini **perkiraan arah, bukan angka pasti**.
+- Riwayatnya tersimpan di `users/{uid}/idea_tests`, boleh dibaca langsung dari Firestore, dan ikut terhapus oleh `/deleteAccountData`. `firestore.rules` perlu di-deploy ulang.

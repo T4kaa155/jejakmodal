@@ -99,8 +99,20 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     const saved = await db.collection("users").doc(uid).collection("personas").doc("latest").get();
     assert.deepEqual(saved.data(), built.json);
 
+    const harga = { type: "price_change", description: "Naikin harga", currentPrice: 12000, newPrice: 14000 };
+    const react = (personaId, reaction) => ({ personaId, reaction, reason: "alasan", quoteIds: [] });
+    answer = { summary: "s", suggestion: "s", reactions: [react("per_1", "leave"), react("per_2", "stay")] };
+    const tested = await api("/testIdea", harga);
+    assert.deepEqual([tested.status, tested.json.verdict, tested.json.finance.averageNetProfit], [200, "stop", null]);
+    const savedTest = await db.collection("users").doc(uid).collection("idea_tests").doc(tested.json.testId).get();
+    assert.deepEqual(savedTest.data(), tested.json);
+    const promo = await api("/testIdea", { type: "promo", description: "Beli 5 gratis 1" });
+    assert.equal(promo.status, 200, "ide tanpa harga tetap bisa disimpan");
+
     const deleted = await api("/deleteAccountData");
-    assert.deepEqual([deleted.json.deleted.reviews, deleted.json.deleted.personas], [12, 1]);
+    const { reviews: nReviews, personas: nPersonas, ideaTests } = deleted.json.deleted;
+    assert.deepEqual([nReviews, nPersonas, ideaTests], [12, 1, 2]);
+    assert.equal((await api("/testIdea", harga)).json.error.status, "FAILED_PRECONDITION");
   } finally {
     globalThis.fetch = realFetch;
   }

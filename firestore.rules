@@ -30,12 +30,16 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // Ulasan pembeli dan persona: hasil bacaan AI, ditulis lewat API backend
+      // Ulasan, persona, dan hasil Ruang Uji: hasil bacaan AI, ditulis lewat API backend
       match /reviews/{reviewId} {
         allow read: if isOwner(userId);
         allow write: if false;
       }
       match /personas/{personaId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+      match /idea_tests/{testId} {
         allow read: if isOwner(userId);
         allow write: if false;
       }

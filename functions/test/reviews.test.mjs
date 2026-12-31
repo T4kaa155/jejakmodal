@@ -121,18 +121,17 @@ async function callGemini(steps, task = "think") {
 const answer = (text) => () => Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] });
 const status = (code) => () => new Response("{}", { status: code });
 const hang = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-const UTAMA = "gemini-3.8-flash";
-const CADANGAN = "gemini-3.5-flash-lite";
+const UTAMA = "gemini-3.5-flash-lite";
+const CADANGAN = "gemini-3.8-flash";
 
 test("model utama yang sehat tidak memanggil cadangan", async () => {
   const { result, models, body } = await callGemini([answer('{"a":1}')]);
   assert.deepEqual([result, models], [{ a: 1 }, [UTAMA]]);
-  assert.equal(body.generationConfig.thinkingConfig, undefined);
+  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "MEDIUM");
 });
 
-test("menyalin nota atau ulasan memakai model cepat dulu", async () => {
-  const { models, body } = await callGemini([status(503), answer("{}")], "read");
-  assert.deepEqual(models, [CADANGAN, UTAMA]);
+test("menyalin nota atau ulasan memakai mode berpikir singkat", async () => {
+  const { body } = await callGemini([answer("{}")], "read");
   assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "LOW");
 });
 
@@ -142,7 +141,21 @@ test("model utama gagal atau kuotanya habis: cadangan langsung dipakai", async (
     assert.deepEqual([result, models], [{ b: 1 }, [UTAMA, CADANGAN]]);
   }
   assert.equal((await callGemini([status(429), status(429)])).result, "RESOURCE_EXHAUSTED");
-  assert.deepEqual((await callGemini([status(400), answer("{}")])).models, [UTAMA], "permintaan salah tidak diulang");
+  assert.deepEqual((await callGemini([status(403), answer("{}")])).models, [UTAMA], "kunci ditolak tidak diulang");
+  assert.deepEqual((await callGemini([status(400), answer("{}")])).models, [UTAMA, CADANGAN], "bisa jadi cuma model utama yang menolak");
+});
+
+test("log kuota menyebut batas mana yang kena", async () => {
+  const lines = [];
+  const realError = console.error;
+  console.error = (...args) => lines.push(args.join(" "));
+  try {
+    const body = { error: { message: "x".repeat(900), details: [{ violations: [{ quotaId: "RequestsPerDay-FreeTier", quotaValue: "20" }] }] } };
+    await callGemini([() => Response.json(body, { status: 429 }), answer("{}")]);
+  } finally {
+    console.error = realError;
+  }
+  assert.match(lines[0], /RequestsPerDay-FreeTier.*20/);
 });
 
 test("model utama macet: cadangan menyusul setelah 12 detik", async (t) => {

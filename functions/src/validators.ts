@@ -165,3 +165,36 @@ export const importReviewsSchema = z
     ...aiSourceShape,
   })
   .refine(hasOneSource, ONE_SOURCE_MESSAGE);
+
+const priceSchema = z
+  .number()
+  .positive("Harga harus lebih dari 0")
+  .max(1_000_000_000, "Harga terlalu besar, cek kembali input");
+
+export const testIdeaSchema = z
+  .object({
+    type: z.enum(["price_change", "new_menu", "promo"]),
+    description: z
+      .string()
+      .trim()
+      .min(3, "Ceritakan idenya minimal 3 huruf")
+      .max(500, "Penjelasan ide maksimal 500 huruf"),
+    menuName: z.string().trim().min(1).max(100).optional(),
+    currentPrice: priceSchema.optional(),
+    newPrice: priceSchema.optional(),
+  })
+  .refine(
+    (data) => data.type !== "price_change" || data.newPrice !== undefined,
+    "currentPrice dan newPrice wajib diisi untuk perubahan harga."
+  )
+  .refine(
+    (data) =>
+      data.type === "new_menu" ||
+      (data.currentPrice === undefined) === (data.newPrice === undefined),
+    "currentPrice dan newPrice harus diisi berpasangan."
+  )
+  .refine(
+    (data) =>
+      data.newPrice === undefined || data.currentPrice !== data.newPrice,
+    "Harga baru harus beda dari harga lama."
+  );

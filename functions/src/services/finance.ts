@@ -1,5 +1,5 @@
 import { shiftMonthKey } from "../dates";
-import { MonthlySummary, Transaction } from "../types";
+import { IdeaFinance, MonthlySummary, Transaction } from "../types";
 
 
 export function calculateMonthlySummaries(
@@ -170,4 +170,29 @@ export function getAverageNetProfit(
   const recent = summaries.slice(-monthsCount);
   const totalProfit = recent.reduce((sum, item) => sum + item.netProfit, 0);
   return Math.round(totalProfit / recent.length);
+}
+
+/** Batas aman perubahan harga, dihitung dari omzet menu itu saja (belum termasuk modal). */
+export function calculateIdeaFinance(
+  averageNetProfit: number | null,
+  currentPrice?: number,
+  newPrice?: number
+): IdeaFinance {
+  if (currentPrice === undefined || newPrice === undefined) {
+    return { averageNetProfit, maxCustomerLoss: null, note: null };
+  }
+  if (newPrice > currentPrice) {
+    const maxCustomerLoss = Number((1 - currentPrice / newPrice).toFixed(4));
+    return {
+      averageNetProfit,
+      maxCustomerLoss,
+      note: `Omzet menu ini baru turun kalau lebih dari ${Math.round(maxCustomerLoss * 100)}% pembelinya berhenti beli.`,
+    };
+  }
+  const extraBuyers = Math.ceil((currentPrice / newPrice - 1) * 100);
+  return {
+    averageNetProfit,
+    maxCustomerLoss: null,
+    note: `Supaya omzet menu ini nggak turun, pembelinya perlu bertambah minimal ${extraBuyers}%.`,
+  };
 }

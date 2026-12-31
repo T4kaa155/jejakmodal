@@ -135,3 +135,41 @@ export interface PersonaSet {
   wishes: Array<{ text: string; count: number; reviewIds: string[] }>;
   createdAt: string;
 }
+
+export interface Idea {
+  type: "price_change" | "new_menu" | "promo";
+  description: string;
+  menuName?: string;
+  currentPrice?: number;
+  newPrice?: number;
+}
+
+export interface Reaction {
+  personaId: string;
+  name: string;
+  share: number;
+  reaction: "stay" | "unsure" | "leave";
+  reason: string;
+  quotes: Persona["quotes"];
+  isAdjusted: boolean; // true kalau dinaikkan aturan server, bukan tebakan AI
+}
+
+export interface IdeaFinance {
+  averageNetProfit: number | null; // null kalau belum ada transaksi
+  maxCustomerLoss: number | null;  // hanya untuk kenaikan harga
+  note: string | null;
+}
+
+export interface IdeaTest {
+  testId: string;
+  idea: Idea;
+  verdict: "go" | "revise" | "stop";
+  riskShare: number; // porsi yang pindah + setengah porsi yang ragu
+  summary: string;
+  reactions: Reaction[];
+  finance: IdeaFinance;
+  suggestion: string;
+  confidenceLevel: Level;
+  warnings: string[];
+  createdAt: string;
+}
