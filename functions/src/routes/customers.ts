@@ -6,6 +6,7 @@ import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { IdeaHistory, suggestIdeas } from "../services/ai/idea-finder";
 import { findReusableTest, testIdea } from "../services/ai/ideas";
+import { askPersona } from "../services/ai/persona-chat";
 import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
@@ -23,12 +24,14 @@ import {
 import {
   IdeaSuggestions,
   IdeaTest,
+  PersonaAnswer,
   PersonaSet,
   PromoSet,
   RealResult,
   Review,
 } from "../types";
 import {
+  askPersonaSchema,
   buildPersonasSchema,
   compareRealSalesSchema,
   createPromoSchema,
@@ -121,6 +124,53 @@ router.post(
 
     const result: PersonaSet = { ...built, createdAt: new Date().toISOString() };
     await personaRef.set(result);
+    res.json({ ...result, isReused: ai.isReused() });
+  })
+);
+
+router.post(
+  "/askPersona",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const { personaId, question, forceNew } = validateInput(
+      askPersonaSchema,
+      req.body ?? {}
+    );
+
+    const personaSnap = await getUserRef(uid)
+      .collection("personas")
+      .doc("latest")
+      .get();
+    if (!personaSnap.exists) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Belum ada persona. Kumpulkan ulasan dan buat persona dulu."
+      );
+    }
+    const persona = (personaSnap.data() as PersonaSet).personas.find(
+      ({ id }) => id === personaId
+    );
+    if (!persona) {
+      throw new ApiError(404, "NOT_FOUND", "Persona tidak ditemukan.");
+    }
+
+    const ai = createSavedAi(uid, forceNew);
+    const answer = await askPersona(
+      persona,
+      await getLatestReviews(uid),
+      question,
+      ai.generateJson
+    );
+    await ai.save();
+
+    const result: PersonaAnswer = {
+      personaId,
+      name: persona.name,
+      question,
+      ...answer,
+    };
     res.json({ ...result, isReused: ai.isReused() });
   })
 );

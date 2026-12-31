@@ -315,3 +315,27 @@ test("cerita bulan ini memakai angka yang sama dengan dashboard", opts, async ()
     globalThis.fetch = realFetch;
   }
 });
+
+test("tanya persona memakai ulasan kelompoknya", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  const answer = { canAnswer: true, answer: "Enak kok.", evidence: [{ reviewId: "r1", text: "enak" }] };
+  globalThis.fetch = (url, init) =>
+    String(url).includes("generativelanguage")
+      ? Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }))
+      : realFetch(url, init);
+  const user = db.collection("users").doc(uid);
+  const pertanyaan = { personaId: "per_1", question: "Rasanya gimana?" };
+  try {
+    assert.equal((await api("/askPersona", pertanyaan)).json.error.status, "FAILED_PRECONDITION");
+    await user.collection("reviews").doc("rev_a").set({ id: "rev_a", text: "enak banget", menus: [], rating: 5, createdAt: "2026-12-01" });
+    const persona = { id: "per_1", name: "A", share: 1, summary: "s", priceSensitivity: "low", likes: [], complaints: [], quotes: [], reviewIds: ["rev_a"] };
+    await user.collection("personas").doc("latest").set({ reviewCount: 10, confidenceLevel: "low", personas: [persona], wishes: [], createdAt: "2026-12-01" });
+    const res = await api("/askPersona", pertanyaan);
+    assert.deepEqual([res.status, res.json.name, res.json.basis, res.json.quotes, res.json.isReused], [200, "A", "reviews", [{ reviewId: "rev_a", text: "enak" }], false]);
+    assert.equal((await api("/askPersona", pertanyaan)).json.isReused, true);
+    assert.equal((await api("/askPersona", { ...pertanyaan, personaId: "per_9" })).status, 404);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -354,7 +354,8 @@ Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok 
       "priceSensitivity": "high",
       "likes": ["porsi banyak"],
       "complaints": ["ongkir"],
-      "quotes": [{ "reviewId": "rev_9f2c1a7b03de4512", "text": "kalau naik lagi mending masak sendiri" }]
+      "quotes": [{ "reviewId": "rev_9f2c1a7b03de4512", "text": "kalau naik lagi mending masak sendiri" }],
+      "reviewIds": ["rev_9f2c1a7b03de4512"]
     }
   ],
   "wishes": [{ "text": "Paket hemat tanpa minum", "count": 1, "reviewIds": ["rev_9f2c1a7b03de4512"] }],
@@ -607,3 +608,29 @@ Menceritakan kondisi uang usaha satu bulan untuk dashboard. **Angka dan sorotann
 - Batas perubahan yang disorot (10% untuk total, 30% untuk satu kategori) dan minimal 5 transaksi adalah asumsi kami.
 - Kalau AI menyebut angka yang tidak ada di data, kalimat itu diganti kalimat bawaan dari server.
 - Yang dikirim ke Gemini cuma total, nama kategori, dan jenis usaha. Isi catatan transaksi tidak dikirim.
+
+## Fitur AI: Tanya Persona (1 Jan 2027)
+
+### `POST /askPersona` *(Endpoint ke-18)*
+Pemilik usaha bertanya ke satu persona, dan AI menjawab sebagai kelompok pembeli itu dari ulasannya. Tiap pertanyaan berdiri sendiri, jadi jawaban sebelumnya tidak diingat.
+
+**Body:** `personaId` dari `/buildPersonas`, `question` (3 sampai 300 huruf), dan opsional `forceNew`. Dibalas `400 FAILED_PRECONDITION` kalau belum ada persona, dan `404 NOT_FOUND` kalau `personaId` tidak ada.
+
+**Response `200`:**
+```json
+{
+  "personaId": "per_1",
+  "name": "Anak kos hemat",
+  "question": "Kenapa jarang pesan lagi?",
+  "answer": "Rasanya enak, tapi porsinya kurang buat aku.",
+  "basis": "reviews",
+  "quotes": [{ "reviewId": "rev_9f2c1a7b03de4512", "text": "porsinya kurang" }],
+  "isReused": false
+}
+```
+- `basis`: `"reviews"` kalau ada kutipan asli yang mendukung, `"guess"` kalau cuma tebakan (beri label "tebakan" di layar), atau `"unknown"` kalau ulasannya tidak membahas itu.
+- Pertanyaan pengandaian seperti "kalau harganya naik gimana?" selalu `"guess"`, dan `quotes` tetap bisa terisi.
+- **Tulis di layar bahwa ini AI yang meniru pembeli, bukan pembeli asli.**
+- Untuk pertanyaan soal perubahan harga atau promo, arahkan ke Ruang Uji, karena di sana risikonya dihitung.
+- `/buildPersonas` sekarang juga menyimpan `reviewIds` di tiap persona. Persona lama tetap bisa ditanya, tapi cuma memakai kutipannya. Buat ulang persona supaya semua ulasannya dipakai.
+- Saran tombol pertanyaan cepat: "Apa yang bikin kamu balik lagi?", "Apa yang paling bikin kesal?", "Menu apa yang kamu tunggu?"

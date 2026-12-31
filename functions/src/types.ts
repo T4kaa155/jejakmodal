@@ -180,6 +180,16 @@ export interface Persona {
   likes: string[];
   complaints: string[];
   quotes: Array<{ reviewId: string; text: string }>;
+  reviewIds?: string[]; // kosong di persona yang dibuat sebelum 1 Jan 2027
+}
+
+export interface PersonaAnswer {
+  personaId: string;
+  name: string;
+  question: string;
+  answer: string;
+  basis: "reviews" | "guess" | "unknown";
+  quotes: Persona["quotes"];
 }
 
 export interface PersonaSet {

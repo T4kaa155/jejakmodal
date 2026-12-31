@@ -152,6 +152,15 @@ export const deleteAccountDataSchema = z.object({
 const forceNewSchema = z.boolean().default(false);
 
 export const buildPersonasSchema = z.object({ forceNew: forceNewSchema });
+export const askPersonaSchema = z.object({
+  personaId: z.string().min(1).max(100, "personaId tidak valid"),
+  question: z
+    .string()
+    .trim()
+    .min(3, "Tulis pertanyaannya minimal 3 huruf")
+    .max(300, "Pertanyaan maksimal 300 huruf"),
+  forceNew: forceNewSchema,
+});
 export const suggestIdeasSchema = z.object({ forceNew: forceNewSchema });
 export const explainScoreSchema = z.object({ forceNew: forceNewSchema });
 

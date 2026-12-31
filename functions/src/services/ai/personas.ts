@@ -177,6 +177,7 @@ export async function buildPersonas(
       likes: cleanList(persona.likes),
       complaints: cleanList(persona.complaints),
       quotes,
+      reviewIds: ids.map((id) => byShortId.get(id)!.id),
     };
   });
 
