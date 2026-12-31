@@ -2,6 +2,8 @@ import { NextFunction, Request, RequestHandler, Response } from "express";
 import { getAuth } from "firebase-admin/auth";
 import { ApiError, handleError } from "./errors";
 
+const MAX_MESSAGES = 5;
+
 /** Bungkus isi endpoint, supaya semua error dibalas dengan format yang sama. */
 export function handle(
   run: (req: Request, res: Response) => Promise<void>
@@ -25,10 +27,14 @@ export function validateInput<T>(
 ): T {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const messages = result.error.issues
-      .map((issue) => issue.message)
-      .join("; ");
-    throw new ApiError(400, "INVALID_ARGUMENT", `Data tidak valid: ${messages}`);
+    const messages = [...new Set(result.error.issues.map((i) => i.message))];
+    const hidden = messages.length - MAX_MESSAGES;
+    const shown = messages.slice(0, MAX_MESSAGES).join("; ");
+    throw new ApiError(
+      400,
+      "INVALID_ARGUMENT",
+      `Data tidak valid: ${shown}${hidden > 0 ? `; dan ${hidden} lainnya` : ""}`
+    );
   }
   return result.data;
 }

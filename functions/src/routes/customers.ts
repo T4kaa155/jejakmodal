@@ -121,6 +121,9 @@ router.post(
     const uid = String(res.locals.uid);
     const { forceNew, ...idea } = validateInput(testIdeaSchema, req.body ?? {});
 
+    // Dicatat sebelum persona dibaca: kalau persona dibuat ulang selagi AI menjawab,
+    // hasil uji ini harus terhitung lebih lama dari persona barunya.
+    const startedAt = new Date().toISOString();
     const userRef = getUserRef(uid);
     const [personaSnap, reviews, testsSnap] = await Promise.all([
       userRef.collection("personas").doc("latest").get(),
@@ -161,7 +164,7 @@ router.post(
       idea,
       ...reaction,
       finance,
-      createdAt: new Date().toISOString(),
+      createdAt: startedAt,
     };
     await testRef.set(result);
     res.json({ ...result, isReused: false });

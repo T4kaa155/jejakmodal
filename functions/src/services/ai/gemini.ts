@@ -1,3 +1,5 @@
+import { safeTextReviver } from "../../text";
+
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 // Urutannya penting: 3.8 Flash sering macet dan kuota gratisnya cepat habis.
@@ -200,7 +202,7 @@ async function callModel(
   }
 
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, safeTextReviver);
   } catch {
     throw new AiError("UNAVAILABLE", BUSY_MESSAGE, {
       detail: "jawaban bukan JSON",

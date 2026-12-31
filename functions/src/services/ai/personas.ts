@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Level, Persona, PersonaSet, Review } from "../../types";
+import { cutText } from "../../text";
 import { AiError, generateFromData, GenerateJson } from "./gemini";
 import { redactNumbers } from "./redact";
 import { squash } from "./source";
@@ -169,7 +170,7 @@ export async function buildPersonas(
 
     return {
       id: `per_${index + 1}`,
-      name: redactNumbers(persona.name).slice(0, 60),
+      name: cutText(redactNumbers(persona.name), 60),
       share: shares[index] / 100,
       summary: redactNumbers(persona.summary).trim(),
       priceSensitivity: persona.priceSensitivity,

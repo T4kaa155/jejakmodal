@@ -49,6 +49,8 @@ test("kenaikan besar punya reaksi minimal sesuai kepekaan harga", async () => {
   assert.deepEqual(await jenis(15000), ["unsure", "stay", "stay"], "25%");
   assert.deepEqual(await jenis(18000), ["leave", "unsure", "stay"], "50%");
   assert.deepEqual(await jenis(24000), ["leave", "leave", "leave"], "100%");
+  const empatPuluh = await uji(personas, ["per_1", "per_2", "per_3"].map((id) => reaksi(id, "stay")), { ...harga, currentPrice: 10000, newPrice: 14000 });
+  assert.equal(empatPuluh.reactions[1].reaction, "unsure", "tepat 40%");
   assert.deepEqual(await jenis(14000, "leave"), ["leave", "leave", "leave"], "tebakan AI yang lebih berat tidak diubah");
 
   const dobel = await hasil(24000);
@@ -173,6 +175,7 @@ test("hitungan uang: harga naik, harga turun, dan tanpa harga", () => {
   const naik = calculateIdeaFinance(3550000, 12000, 14000);
   assert.equal(naik.maxCustomerLoss, 0.1429);
   assert.match(naik.note, /lebih dari 14%/);
+  assert.match(calculateIdeaFinance(null, 11000, 10000).note, /minimal 10%/);
   const turun = calculateIdeaFinance(3550000, 14000, 12000);
   assert.equal(turun.maxCustomerLoss, null);
   assert.match(turun.note, /minimal 17%/);

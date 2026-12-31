@@ -1,5 +1,7 @@
 import { GeminiPart } from "./gemini";
 
+const MAX_NAME_LENGTH = 40;
+
 export interface AiSource {
   files?: Array<{ mimeType: string; dataBase64: string }>;
   text?: string;
@@ -30,10 +32,24 @@ export function toGeminiParts(
 export function isQuoted(quote: string, original: string): boolean {
   const pieces = squash(quote).split("[nama]");
   if (pieces.every((piece) => piece.trim() === "")) return false;
-  const pattern = pieces
-    .map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".{1,40}?");
-  return new RegExp(pattern).test(squash(original));
+  // Bukan regex: beberapa [NAMA] berurutan bikin regex-nya macet puluhan detik.
+  const text = squash(original);
+  const [first, ...rest] = pieces;
+  let ends = new Set<number>();
+  for (let at = text.indexOf(first); at !== -1; at = text.indexOf(first, at + 1)) {
+    ends.add(at + first.length);
+    if (at >= text.length) break;
+  }
+  for (const piece of rest) {
+    const nextEnds = new Set<number>();
+    for (const end of ends) {
+      for (let gap = 1; gap <= MAX_NAME_LENGTH && end + gap <= text.length; gap++) {
+        if (text.startsWith(piece, end + gap)) nextEnds.add(end + gap + piece.length);
+      }
+    }
+    ends = nextEnds;
+  }
+  return ends.size > 0;
 }
 
 /** Samakan huruf besar dan spasi, untuk mencocokkan kutipan dengan teks asli. */

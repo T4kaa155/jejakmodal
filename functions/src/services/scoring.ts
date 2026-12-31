@@ -125,23 +125,20 @@ function scoreSeparation(profile: UserProfile): number {
   return score;
 }
 
-function getBusinessAgeMonths(startedAt: string): number {
-  const start = new Date(startedAt);
-  if (isNaN(start.getTime())) return 0;
-
-  const now = new Date();
-  const yearsDiff = now.getFullYear() - start.getFullYear();
-  const monthsDiff = now.getMonth() - start.getMonth();
-  return Math.max(0, yearsDiff * 12 + monthsDiff);
+function getBusinessAgeMonths(startedAt: string, currentMonthKey: string): number {
+  const toMonths = (date: string) =>
+    Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  return toMonths(currentMonthKey) - toMonths(startedAt);
 }
 
 function scoreLegality(
   profile: UserProfile,
-  targetPlafond: number | null
+  targetPlafond: number | null,
+  currentMonthKey: string
 ): number {
   let score = 0;
 
-  if (getBusinessAgeMonths(profile.startedAt) >= 6) score += 5;
+  if (getBusinessAgeMonths(profile.startedAt, currentMonthKey) >= 6) score += 5;
   if (profile.legalDocs.ktp) score += 2;
   if (profile.legalDocs.kk) score += 1;
   if (profile.legalDocs.skuOrNib) score += 5;
@@ -188,7 +185,11 @@ export function calculateReadinessScore(
     // Rasio, jadi bulan berjalan yang belum lengkap tetap adil untuk dihitung.
     digitalTrail: scoreDigitalTrail(summaries),
     separation: scoreSeparation(profile),
-    legality: scoreLegality(profile, resolvedTarget?.targetPlafond ?? null),
+    legality: scoreLegality(
+      profile,
+      resolvedTarget?.targetPlafond ?? null,
+      currentMonthKey
+    ),
     repayment: scoreRepayment(months, resolvedTarget),
   };
 

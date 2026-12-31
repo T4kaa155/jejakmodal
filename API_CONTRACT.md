@@ -3,7 +3,7 @@
 Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
 
 ## Informasi Umum
-- **Base URL (Production):** `https://jejakmodal-backend-wq7h-alpha.vercel.app` *(semua endpoint juga tersedia dengan awalan `/api/`, misal `/api/health`)*
+- **Base URL (Production):** `https://jejakmodal-backend-wq7h-alpha.vercel.app` *(semua endpoint juga tersedia dengan awalan `/api/`, misal `/api/health`)*. Server ini bisa masih memakai versi lama, jadi selama pengembangan pakai server lokal `http://localhost:3001` (lihat [CARA_JALAN_LOKAL.md](CARA_JALAN_LOKAL.md))
 - **Project Firebase:** `jejakmodal-mvp` (Auth & Firestore online, paket Spark)
 - **Format Data:** `application/json` (`Content-Type: application/json`)
 - **CORS:** Aktif untuk semua origin (siap dipakai web maupun mobile)
@@ -21,8 +21,11 @@ Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
   }
   ```
   - `401` (`UNAUTHENTICATED`) — header token tidak ada, tidak valid, atau kedaluwarsa
-  - `400` (`INVALID_ARGUMENT`) — input tidak lolos validasi Zod atau JSON body rusak
-  - `404` (`NOT_FOUND`) — `transactionId` tidak ditemukan atau endpoint salah
+  - `400` (`INVALID_ARGUMENT`) — input tidak lolos validasi atau JSON body rusak. Kalau tipe kolomnya salah, `message` menyebut nama kolomnya, misal `transactions.0.amount`
+  - `400` (`FAILED_PRECONDITION`) — langkah sebelumnya belum dilakukan, misal belum ada persona
+  - `413` (`PAYLOAD_TOO_LARGE`) — body lebih dari 2 MB
+  - `422` (`UNREADABLE_INPUT`) — foto atau teksnya tidak bisa dibaca AI
+  - `404` (`NOT_FOUND`) — `transactionId` atau `testId` tidak ditemukan atau endpoint salah
   - `500` (`INTERNAL`) — kesalahan internal server
   - `429` (`RESOURCE_EXHAUSTED`) — kuota AI habis, cuma dari endpoint yang memakai AI
   - `503` (`UNAVAILABLE`) — layanan AI sedang sibuk atau jawabannya rusak
@@ -100,8 +103,10 @@ Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplik
       "repayment": 20
     },
     "categoryLabel": "Perlu Perbaikan",
+    "loanTarget": { "targetPlafond": 15000000, "targetTenorMonths": 24, "source": "profile" },
     "calculatedAt": "2026-12-29T02:53:23.944Z"
   },
+  "scoreHistory": [{ "monthKey": "2026-12", "totalScore": 69, "...": "kolom lain sama dengan latestScore" }],
   "pendingReviewCount": 1
 }
 ```
@@ -126,7 +131,7 @@ Aturan keamanan `firestore.rules` **mengunci semua penulisan langsung dari aplik
   ]
 }
 ```
-**Response `200`:** `{ message, addedCount, duplicateCount, transactions, latestScore }`
+**Response `200`:** `{ message, addedCount, duplicateCount, lowConfidenceCount, transactions, latestScore }`
 *(Jika tidak ada transaksi berstatus `confirmed` yang ditambahkan, `latestScore` bernilai `null`.)*
 
 #### 4. `POST /confirmTransactions` — Konfirmasi transaksi `draft` setelah dicek user
@@ -202,10 +207,10 @@ Kirim `transactionId` + minimal 1 kolom yang diubah (`date`, `type`, `amount`, `
 ```javascript
 const idToken = await firebaseUser.getIdToken();
 const res = await fetch(
-  "[https://jejakmodal-backend-wq7h-alpha.vercel.app/getDashboardSummary](https://jejakmodal-backend-wq7h-alpha.vercel.app/getDashboardSummary)",
+  "http://localhost:3001/getDashboardSummary",
   {
     method: "GET",
-    headers: { Authorization: `Bearer \${idToken}` },
+    headers: { Authorization: `Bearer ${idToken}` },
   }
 );
 const data = await res.json();
@@ -222,12 +227,12 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 | `date` | `string` | Ya | Format ketat `"YYYY-MM-DD"` |
 | `isDateGuessed` | `boolean` | Tidak | `true` kalau tanggal tidak tertulis di nota dan diisi hari ini. Kirim balik apa adanya, dan hapus kalau user sudah mengubah tanggalnya |
 | `type` | `string` | Ya | `"income"` atau `"expense"` |
-| `amount` | `number` | Ya | Rupiah, angka positif (tanpa `"Rp"` atau titik), maks `1000000000` |
-| `category` | `string` | Ya | Misal `"Penjualan"`, `"Bahan Baku"`, `"Operasional"` |
+| `amount` | `number` | Ya | Rupiah, minimal 1 (tanpa `"Rp"` atau titik), maks `1000000000` |
+| `category` | `string` | Ya | Misal `"Penjualan"`, `"Bahan Baku"`, `"Operasional"`. Maks 100 karakter |
 | `description` | `string` | Tidak | Maks 300 karakter |
 | `channel` | `string` | Ya | `"cash"`, `"qris"`, atau `"transfer"` |
 | `sourceType` | `string` | Ya | `"receipt_img"` (nota), `"wa_chat_txt"` (chat WA), `"qris_mutation"` (mutasi QRIS), atau `"manual"` |
-| `sourceId` | `string` | Tidak | ID file bukti jika ada |
+| `sourceId` | `string` | Tidak | ID file bukti jika ada, maks 200 karakter |
 | `confidence` | `number` | Tidak | Skor keyakinan AI `0` sampai `1` (default `1`) |
 | `status` | `string` | Tidak | `"draft"` atau `"confirmed"` |
 
@@ -241,7 +246,7 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 - **`POST /addTransactions`**: transaksi dengan `confidence < 0.85` otomatis dipaksa `status: "draft"` dan `needsReview: true` di server (menambah `lowConfidenceCount` di response).
 - **`GET /getDashboardSummary`**: response kini menyertakan `scoreHistory` (array snapshot bulanan `readiness_scores/{YYYY-MM}`, urut lama ke baru, maks 12 bulan) untuk grafik progres skor.
 - **`POST /simulateKur`**: menerima flag opsional `saveAsTarget: true` untuk menyimpan plafon & tenor ke profil user sekaligus mengembalikan `latestScore` terbaru (`loanTarget` berisi `{ targetPlafond, targetTenorMonths, source }` atau `null` jika belum diisi).
-- **`POST /deleteAccountData`** *(Endpoint ke-8)*: menghapus seluruh data user di Firestore (`profile`, `transactions`, `monthly_summaries`, `readiness_scores`). Kirim `{ "deleteAuthUser": true }` jika ingin sekaligus menghapus akun Firebase Auth.
+- **`POST /deleteAccountData`** *(Endpoint ke-8)*: menghapus seluruh data user di Firestore. Kirim `{ "deleteAuthUser": true }` jika ingin sekaligus menghapus akun Firebase Auth. Response: `{ message, deleted }`, dengan `deleted` berisi jumlah yang terhapus per jenis data.
 
 ## Pembaruan Perhitungan (31 Des 2026)
 Bentuk request dan response tetap sama, kecuali satu kolom baru `duplicateOf`.
@@ -252,6 +257,14 @@ Bentuk request dan response tetap sama, kecuali satu kolom baru `duplicateOf`.
 - **Tanggal** transaksi dan `startedAt` harus benar-benar ada dan tidak boleh di masa depan (WIB). Kalau tidak, dibalas `400`, dan untuk `/addTransactions` seluruh kiriman ditolak.
 - **Satu versi API:** `index.ts` kini memakai kode yang sama dengan `app.ts`. Fungsi callable lama sudah tidak ada.
 - **Tes:** `npm test` tanpa emulator, atau `npm run test:emulator` dengan emulator Firebase.
+
+## Pembaruan Ketahanan (1 Jan 2027)
+Nama dan bentuk kolom tidak berubah.
+- **Perubahan bersamaan aman:** simpan, ubah, konfirmasi, dan hapus dihitung dalam satu transaksi database. Kalau dibalas error, tidak ada yang tersimpan separuh, jadi boleh dicoba lagi.
+- **Transaksi asli dihapus:** salinan yang ditahan tidak lagi menunjuk ke ID yang sudah tidak ada. Salinan pertama jadi `isDuplicate: false` tapi tetap `"draft"` sampai dikonfirmasi, dan salinan lain menunjuk ke transaksi itu.
+- **Batas baru:** `ownerName`, `businessName`, `businessCategory`, dan `category` maksimal 100 karakter dan tidak boleh cuma spasi. `transactionIds` maksimal 5000. Tanggal minimal tahun 1900.
+- **`confirmedCount`** menghitung ID yang dikirim dua kali sebagai satu.
+- **`createdAt` di `/testIdea`** adalah waktu pengujian dimulai.
 
 ## Fitur AI: Baca Transaksi (31 Des 2026)
 
@@ -305,7 +318,8 @@ Membaca screenshot ulasan atau chat WA, lalu **menyimpan** ulasannya tanpa nama 
       "createdAt": "2026-12-31T12:00:00.000Z"
     }
   ],
-  "warnings": []
+  "warnings": [],
+  "isReused": false
 }
 ```
 - `reviews` hanya berisi ulasan baru. `skippedCount` adalah ulasan yang sudah pernah masuk (sumber, tulisan, rating, dan tanggalnya sama).
@@ -332,7 +346,8 @@ Mengelompokkan ulasan tersimpan (maksimal 300 terbaru) jadi 2 sampai 5 kelompok 
     }
   ],
   "wishes": [{ "text": "Paket hemat tanpa minum", "count": 1, "reviewIds": ["rev_9f2c1a7b03de4512"] }],
-  "createdAt": "2026-12-31T12:00:00.000Z"
+  "createdAt": "2026-12-31T12:00:00.000Z",
+  "isReused": false
 }
 ```
 - Contoh di atas cuma menampilkan satu persona. `share` dihitung server dari jumlah ulasan, dan totalnya selalu 1.
@@ -427,7 +442,8 @@ Menulis satu caption untuk tiap persona dari ide yang sudah diuji di Ruang Uji.
     }
   ],
   "warnings": [],
-  "createdAt": "2026-12-31T12:00:00.000Z"
+  "createdAt": "2026-12-31T12:00:00.000Z",
+  "isReused": false
 }
 ```
 - Kelompok yang reaksinya `"leave"` tidak dibuatkan caption.

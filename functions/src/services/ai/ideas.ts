@@ -162,7 +162,8 @@ function summarizeReactions(idea: Idea, reactions: Reaction[]): string {
 function getMinimumReaction(idea: Idea, sensitivity: Level): Reaction["reaction"] {
   const { currentPrice, newPrice } = idea;
   if (currentPrice === undefined || newPrice === undefined) return "stay";
-  const rise = newPrice / currentPrice - 1;
+  // Bukan newPrice / currentPrice - 1: 14.000 / 10.000 - 1 jadi 0,3999..., bukan 0,4.
+  const rise = (newPrice - currentPrice) / currentPrice;
   const limits = PRICE_RISE_LIMITS[sensitivity];
   if (rise >= limits.leave) return "leave";
   return rise >= limits.unsure ? "unsure" : "stay";

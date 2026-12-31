@@ -2,7 +2,7 @@ import { Router } from "express";
 import { getAuth } from "firebase-admin/auth";
 import { getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
-import { deleteCollectionDocs, recalculateUserFinancials } from "../store";
+import { changeUserData, deleteCollectionDocs } from "../store";
 import { UserProfile } from "../types";
 import { deleteAccountDataSchema, userProfileSchema } from "../validators";
 
@@ -15,34 +15,31 @@ router.post(
     const uid = String(res.locals.uid);
     const input = validateInput(userProfileSchema, req.body ?? {});
 
-    const userRef = getUserRef(uid);
-    const existingSnap = await userRef.get();
-    const existingData = existingSnap.exists
-      ? (existingSnap.data() as Partial<UserProfile>)
-      : undefined;
-
-    const nowIso = new Date().toISOString();
-    const targetPlafond = input.targetPlafond ?? existingData?.targetPlafond;
-    const targetTenorMonths =
-      input.targetTenorMonths ?? existingData?.targetTenorMonths;
-
-    const profile: UserProfile = {
+    const { result: profile, latestScore } = await changeUserData(
       uid,
-      ownerName: input.ownerName,
-      businessName: input.businessName,
-      businessCategory: input.businessCategory,
-      startedAt: input.startedAt,
-      hasSeparateAccount: input.hasSeparateAccount,
-      hasBusinessQris: input.hasBusinessQris,
-      legalDocs: input.legalDocs,
-      ...(targetPlafond !== undefined ? { targetPlafond } : {}),
-      ...(targetTenorMonths !== undefined ? { targetTenorMonths } : {}),
-      createdAt: existingData?.createdAt ?? nowIso,
-      updatedAt: nowIso,
-    };
-
-    await userRef.set(profile);
-    const { latestScore } = await recalculateUserFinancials(uid);
+      (current, t) => {
+        const nowIso = new Date().toISOString();
+        const targetPlafond = input.targetPlafond ?? current.profile?.targetPlafond;
+        const targetTenorMonths =
+          input.targetTenorMonths ?? current.profile?.targetTenorMonths;
+        const saved: UserProfile = {
+          uid,
+          ownerName: input.ownerName,
+          businessName: input.businessName,
+          businessCategory: input.businessCategory,
+          startedAt: input.startedAt,
+          hasSeparateAccount: input.hasSeparateAccount,
+          hasBusinessQris: input.hasBusinessQris,
+          legalDocs: input.legalDocs,
+          ...(targetPlafond !== undefined ? { targetPlafond } : {}),
+          ...(targetTenorMonths !== undefined ? { targetTenorMonths } : {}),
+          createdAt: current.profile?.createdAt ?? nowIso,
+          updatedAt: nowIso,
+        };
+        t.set(getUserRef(uid), saved);
+        return { data: { ...current, profile: saved }, result: saved };
+      }
+    );
 
     res.json({
       message: "Profil usaha berhasil disimpan.",
@@ -88,7 +85,12 @@ router.post(
 
     let authDeleted = false;
     if (deleteAuthUser) {
-      await getAuth().deleteUser(uid);
+      try {
+        await getAuth().deleteUser(uid);
+      } catch (err) {
+        // Sudah terhapus, misal tombolnya ditekan dua kali.
+        if ((err as { code?: string }).code !== "auth/user-not-found") throw err;
+      }
       authDeleted = true;
     }
 

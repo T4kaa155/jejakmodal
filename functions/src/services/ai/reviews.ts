@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isRealDate } from "../../dates";
 import { Review, ReviewSource } from "../../types";
+import { cutText } from "../../text";
 import { AiError, GenerateJson } from "./gemini";
 import { redactChat, redactNumbers } from "./redact";
 import { AiSource, isQuoted, squash, toGeminiParts } from "./source";
@@ -117,7 +118,7 @@ export async function extractReviews(
   for (const item of answer.data.reviews) {
     const text =
       typeof item.text === "string"
-        ? redactNumbers(item.text).trim().slice(0, 1000)
+        ? cutText(redactNumbers(item.text).trim(), 1000)
         : "";
     if (!text) continue;
     if (sentText !== undefined && !isQuoted(text, sentText)) {
@@ -144,7 +145,7 @@ export async function extractReviews(
       sentiment: SENTIMENTS.find((s) => s === item.sentiment) ?? "mixed",
       menus: (Array.isArray(item.menus) ? item.menus : [])
         .filter((menu): menu is string => typeof menu === "string")
-        .map((menu) => redactNumbers(menu).trim().slice(0, 100))
+        .map((menu) => cutText(redactNumbers(menu).trim(), 100))
         .filter(Boolean)
         .slice(0, 10),
     };

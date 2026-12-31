@@ -16,6 +16,8 @@ export function getCurrentMonthKeyWib(now: Date = new Date()): string {
 
 export function isRealDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  // Tahun seperti 0026 pasti salah ketik.
+  if (value < "1900-01-01") return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return (
     !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value

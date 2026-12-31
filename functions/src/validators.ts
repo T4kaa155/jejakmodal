@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { getTodayWib, isRealDate } from "./dates";
 
+// Pesan bawaan Zod berbahasa Inggris dan tidak menyebut kolomnya.
+z.config({
+  customError: ({ path, input }) => {
+    const column = (path ?? []).join(".");
+    if (!column) return "Body request harus berupa objek JSON";
+    return input === undefined
+      ? `Kolom ${column} wajib diisi`
+      : `Isi kolom ${column} tidak sesuai`;
+  },
+});
+
 const pastDate = (label: string) =>
   z
     .string()
@@ -10,15 +21,31 @@ const pastDate = (label: string) =>
       `${label} tidak boleh di masa depan`
     );
 
+/** ID berbentuk __nama__ dipakai Firestore sendiri dan bikin error 500. */
+const isReservedId = (id: string) => /^__.*__$/.test(id);
+
 const transactionIdSchema = z
   .string()
   .min(1, "ID transaksi wajib diisi")
-  .regex(/^[A-Za-z0-9_-]*$/, "ID transaksi tidak valid");
+  .max(100, "ID transaksi tidak valid")
+  .regex(/^[A-Za-z0-9_-]*$/, "ID transaksi tidak valid")
+  .refine((id) => !isReservedId(id), "ID transaksi tidak valid");
+
+const shortText = (label: string, min: number, tooShort: string) =>
+  z.string().trim().min(min, tooShort).max(100, `${label} maksimal 100 karakter`);
+
+const amountSchema = z
+  .number()
+  .min(1, "Nominal transaksi harus lebih dari 0")
+  .max(1_000_000_000, "Nominal terlalu besar, cek kembali input");
+
+const categorySchema = shortText("Kategori transaksi", 1, "Kategori transaksi wajib diisi");
+const descriptionSchema = z.string().max(300, "Keterangan maksimal 300 karakter");
 
 export const userProfileSchema = z.object({
-  ownerName: z.string().min(2, "Nama pemilik minimal 2 karakter"),
-  businessName: z.string().min(2, "Nama usaha minimal 2 karakter"),
-  businessCategory: z.string().min(2, "Kategori usaha wajib diisi"),
+  ownerName: shortText("Nama pemilik", 2, "Nama pemilik minimal 2 karakter"),
+  businessName: shortText("Nama usaha", 2, "Nama usaha minimal 2 karakter"),
+  businessCategory: shortText("Kategori usaha", 2, "Kategori usaha wajib diisi"),
   startedAt: pastDate("Tanggal mulai usaha"),
   hasSeparateAccount: z.boolean(),
   hasBusinessQris: z.boolean(),
@@ -52,15 +79,12 @@ export const transactionInputSchema = z.object({
   date: pastDate("Tanggal transaksi"),
   isDateGuessed: z.boolean().optional(),
   type: z.enum(["income", "expense"]),
-  amount: z
-    .number()
-    .positive("Nominal transaksi harus lebih dari 0")
-    .max(1_000_000_000, "Nominal terlalu besar, cek kembali input"),
-  category: z.string().min(1, "Kategori transaksi wajib diisi"),
-  description: z.string().max(300).default(""),
+  amount: amountSchema,
+  category: categorySchema,
+  description: descriptionSchema.default(""),
   channel: z.enum(["cash", "qris", "transfer"]),
   sourceType: z.enum(["receipt_img", "wa_chat_txt", "qris_mutation", "manual"]),
-  sourceId: z.string().optional(),
+  sourceId: z.string().max(200, "sourceId maksimal 200 karakter").optional(),
   confidence: z.number().min(0).max(1).default(1),
   status: z.enum(["draft", "confirmed"]).default("confirmed"),
 });
@@ -75,7 +99,8 @@ export const addTransactionsSchema = z.object({
 export const confirmTransactionsSchema = z.object({
   transactionIds: z
     .array(transactionIdSchema)
-    .min(1, "Pilih minimal 1 transaksi untuk dikonfirmasi"),
+    .min(1, "Pilih minimal 1 transaksi untuk dikonfirmasi")
+    .max(5000, "Maksimal 5000 transaksi per konfirmasi"),
 });
 
 export const simulateKurSchema = z.object({
@@ -97,13 +122,9 @@ export const updateTransactionSchema = z
     transactionId: transactionIdSchema,
     date: pastDate("Tanggal transaksi").optional(),
     type: z.enum(["income", "expense"]).optional(),
-    amount: z
-      .number()
-      .positive("Nominal transaksi harus lebih dari 0")
-      .max(1_000_000_000, "Nominal terlalu besar, cek kembali input")
-      .optional(),
-    category: z.string().min(1, "Kategori transaksi wajib diisi").optional(),
-    description: z.string().max(300).optional(),
+    amount: amountSchema.optional(),
+    category: categorySchema.optional(),
+    description: descriptionSchema.optional(),
     channel: z.enum(["cash", "qris", "transfer"]).optional(),
     status: z.enum(["draft", "confirmed"]).optional(),
   })
@@ -209,7 +230,9 @@ export const testIdeaSchema = z
 
 const testIdSchema = z
   .string()
-  .regex(/^[A-Za-z0-9_-]+$/, "testId tidak valid");
+  .max(100, "testId tidak valid")
+  .regex(/^[A-Za-z0-9_-]+$/, "testId tidak valid")
+  .refine((id) => !isReservedId(id), "testId tidak valid");
 
 export const compareRealSalesSchema = z.object({
   testId: testIdSchema,

@@ -1,4 +1,7 @@
-import { CollectionReference } from "firebase-admin/firestore";
+import {
+  CollectionReference,
+  Transaction as FirestoreTransaction,
+} from "firebase-admin/firestore";
 import { getCurrentMonthKeyWib } from "./dates";
 import { db, getUserRef } from "./firebase";
 import {
@@ -15,6 +18,9 @@ import {
   Transaction,
   UserProfile,
 } from "./types";
+
+/** Lebih dari bawaannya (5), karena user bisa mengirim banyak request sekaligus. */
+const MAX_ATTEMPTS = 10;
 
 export async function getSavedProfile(
   uid: string
@@ -65,60 +71,86 @@ export async function getRecentNetProfit(uid: string): Promise<number | null> {
   );
 }
 
-/** Hitung ulang rekap bulanan dan skor. Panggil tiap transaksi atau profil berubah. */
-export async function recalculateUserFinancials(uid: string): Promise<{
+interface UserData {
+  transactions: Transaction[];
+  profile: UserProfile | undefined;
+}
+
+interface FinancialSummary {
   summaries: MonthlySummary[];
   latestScore: ReadinessScore | null;
-}> {
+}
+
+/**
+ * Ubah transaksi atau profil, lalu hitung ulang rekap dan skornya, dalam satu
+ * transaksi Firestore. Jadi dua request bersamaan tidak saling menimpa, dan kalau
+ * gagal di tengah tidak ada yang tersimpan separuh.
+ *
+ * change menulis perubahannya lewat t, lalu mengembalikan data sesudah diubah.
+ * Kalau datanya null, rekap dan skor tidak dihitung ulang. change bisa dijalankan
+ * lebih dari sekali, jadi jangan mengubah apa pun di luar t.
+ */
+export async function changeUserData<T>(
+  uid: string,
+  change: (
+    current: UserData,
+    t: FirestoreTransaction
+  ) => { data: UserData | null; result: T }
+): Promise<FinancialSummary & { result: T }> {
   const userRef = getUserRef(uid);
+  const summariesRef = userRef.collection("monthly_summaries");
+  const scoresRef = userRef.collection("readiness_scores");
 
-  const [allTxs, existingSummariesSnap, profileSnap] = await Promise.all([
-    getTransactions(uid),
-    userRef.collection("monthly_summaries").get(),
-    userRef.get(),
-  ]);
+  return db.runTransaction(
+    async (t) => {
+      const [txSnap, summariesSnap, profileSnap] = await Promise.all([
+        t.get(userRef.collection("transactions")),
+        t.get(summariesRef),
+        t.get(userRef),
+      ]);
+      const { data, result } = change(
+        {
+          transactions: txSnap.docs.map((doc) => ({
+            ...(doc.data() as Transaction),
+            id: doc.id,
+          })),
+          profile: profileSnap.data() as UserProfile | undefined,
+        },
+        t
+      );
+      if (!data) return { summaries: [], latestScore: null, result };
 
-  const summaries = calculateMonthlySummaries(allTxs);
-  const validMonthKeys = new Set(summaries.map((s) => s.monthKey));
-  const batch = db.batch();
-  let hasWrites = false;
+      const summaries = calculateMonthlySummaries(data.transactions);
+      const validMonthKeys = new Set(summaries.map((s) => s.monthKey));
+      for (const doc of summariesSnap.docs) {
+        if (!validMonthKeys.has(doc.id)) t.delete(doc.ref);
+      }
+      for (const summary of summaries) {
+        t.set(summariesRef.doc(summary.monthKey), summary);
+      }
 
-  for (const doc of existingSummariesSnap.docs) {
-    if (!validMonthKeys.has(doc.id)) {
-      batch.delete(doc.ref);
-      hasWrites = true;
-    }
-  }
+      let latestScore: ReadinessScore | null = null;
+      if (data.profile) {
+        const monthKey = getCurrentMonthKeyWib();
+        latestScore = calculateReadinessScore(
+          data.profile,
+          summaries,
+          undefined,
+          monthKey
+        );
+        t.set(scoresRef.doc("latest"), latestScore);
+        t.set(scoresRef.doc(monthKey), { ...latestScore, monthKey });
+      }
+      return { summaries, latestScore, result };
+    },
+    { maxAttempts: MAX_ATTEMPTS }
+  );
+}
 
-  for (const summary of summaries) {
-    const summaryRef = userRef
-      .collection("monthly_summaries")
-      .doc(summary.monthKey);
-    batch.set(summaryRef, summary);
-    hasWrites = true;
-  }
-
-  let latestScore: ReadinessScore | null = null;
-  if (profileSnap.exists) {
-    const profile = profileSnap.data() as UserProfile;
-    const currentMonthKey = getCurrentMonthKeyWib();
-    latestScore = calculateReadinessScore(profile, summaries);
-
-    const scoreRef = userRef.collection("readiness_scores").doc("latest");
-    const historyRef = userRef
-      .collection("readiness_scores")
-      .doc(currentMonthKey);
-
-    batch.set(scoreRef, latestScore);
-    batch.set(historyRef, { ...latestScore, monthKey: currentMonthKey });
-    hasWrites = true;
-  }
-
-  if (hasWrites) {
-    await batch.commit();
-  }
-
-  return { summaries, latestScore };
+export async function recalculateUserFinancials(
+  uid: string
+): Promise<FinancialSummary> {
+  return changeUserData(uid, (data) => ({ data, result: null }));
 }
 
 export async function deleteCollectionDocs(

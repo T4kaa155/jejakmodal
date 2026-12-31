@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isRealDate } from "../../dates";
 import { SourceType, TransactionType } from "../../types";
+import { cutText } from "../../text";
 import { transactionInputSchema } from "../../validators";
 import { AiError, GenerateJson } from "./gemini";
 import { redactChat, redactNumbers } from "./redact";
@@ -202,7 +203,7 @@ export async function extractTransactions(
       confidence = Math.min(confidence, UNCERTAIN);
     }
 
-    const evidence = asText(item.evidence).slice(0, 300);
+    const evidence = cutText(asText(item.evidence), 300);
     const isProven =
       sourceForEvidence === undefined ||
       (evidence !== "" && sourceForEvidence.includes(squash(evidence)));
@@ -220,7 +221,7 @@ export async function extractTransactions(
     if (typeIsUnclear) confidence = Math.min(confidence, UNCERTAIN);
     const type = receipt?.type ?? item.type;
     // Kategori dari AI mengikuti tebakan jenisnya, jadi ikut dibetulkan.
-    let category = asText(item.category) || "Lainnya";
+    let category = cutText(asText(item.category), 100) || "Lainnya";
     if (receipt?.type === "income") category = "Penjualan";
     else if (receipt && category === "Penjualan") category = "Lainnya";
 
@@ -232,7 +233,7 @@ export async function extractTransactions(
       type,
       amount,
       category,
-      description: asText(item.description).slice(0, 300),
+      description: cutText(asText(item.description), 300),
       channel: channelIsKnown ? item.channel : "cash",
       sourceType: input.sourceType,
       sourceId,

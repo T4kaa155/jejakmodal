@@ -4,7 +4,11 @@ import { ApiError } from "../errors";
 import { getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { simulateKur as runKurSimulation } from "../services/kur";
-import { getRecentNetProfit, recalculateUserFinancials } from "../store";
+import {
+  changeUserData,
+  getRecentNetProfit,
+  recalculateUserFinancials,
+} from "../store";
 import { MonthlySummary, ReadinessScore, UserProfile } from "../types";
 import { simulateKurSchema } from "../validators";
 
@@ -80,7 +84,6 @@ router.post(
       req.body ?? {}
     );
 
-    const userRef = getUserRef(uid);
     const avgNetProfit = (await getRecentNetProfit(uid)) ?? 0;
     const result = runKurSimulation(
       targetPlafond,
@@ -90,22 +93,23 @@ router.post(
     );
 
     if (saveAsTarget) {
-      const profileSnap = await userRef.get();
-      if (!profileSnap.exists) {
-        throw new ApiError(
-          400,
-          "INVALID_ARGUMENT",
-          "Lengkapi profil usaha terlebih dahulu sebelum menyimpan target pinjaman."
-        );
-      }
-
-      await userRef.update({
-        targetPlafond,
-        targetTenorMonths: tenorMonths,
-        updatedAt: new Date().toISOString(),
+      const { latestScore } = await changeUserData(uid, (current, t) => {
+        if (!current.profile) {
+          throw new ApiError(
+            400,
+            "INVALID_ARGUMENT",
+            "Lengkapi profil usaha terlebih dahulu sebelum menyimpan target pinjaman."
+          );
+        }
+        const target = {
+          targetPlafond,
+          targetTenorMonths: tenorMonths,
+          updatedAt: new Date().toISOString(),
+        };
+        t.update(getUserRef(uid), target);
+        const profile = { ...current.profile, ...target };
+        return { data: { ...current, profile }, result: null };
       });
-
-      const { latestScore } = await recalculateUserFinancials(uid);
       res.json({
         ...result,
         savedAsTarget: true,

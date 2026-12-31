@@ -2,18 +2,17 @@ import { Router } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { getTodayWib } from "../dates";
 import { ApiError } from "../errors";
-import { db, getUserRef } from "../firebase";
+import { getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { extractTransactions } from "../services/ai/extract";
 import { createSavedAi } from "../services/ai/saved-answers";
-import { detectDuplicateTransaction } from "../services/finance";
+import { detectDuplicateTransaction, relinkDuplicates } from "../services/finance";
 import {
+  changeUserData,
   getOwnerNames,
   getSavedProfile,
-  getTransactions,
-  recalculateUserFinancials,
 } from "../store";
-import { ReadinessScore, Transaction } from "../types";
+import { Transaction } from "../types";
 import {
   addTransactionsSchema,
   confirmTransactionsSchema,
@@ -23,6 +22,20 @@ import {
 } from "../validators";
 
 const router = Router();
+
+const CONFIRMED = {
+  status: "confirmed",
+  needsReview: false,
+  isDuplicate: false,
+} as const;
+
+function findTransaction(transactions: Transaction[], id: string): Transaction {
+  const found = transactions.find((tx) => tx.id === id);
+  if (!found) {
+    throw new ApiError(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
+  }
+  return found;
+}
 
 // Membaca nota, chat WA, atau mutasi QRIS. Hasilnya belum disimpan: user mengecek
 // dulu, lalu frontend mengirimnya ke /addTransactions.
@@ -63,72 +76,62 @@ router.post(
     const { transactions } = validateInput(addTransactionsSchema, req.body ?? {});
 
     const txCollection = getUserRef(uid).collection("transactions");
-    const existingTxs = await getTransactions(uid);
+    const { result, latestScore } = await changeUserData(uid, (current, t) => {
+      const nowIso = new Date().toISOString();
+      const savedTxs: Transaction[] = [];
+      let duplicateCount = 0;
+      let lowConfidenceCount = 0;
 
-    const nowIso = new Date().toISOString();
-    const batch = db.batch();
-    const savedTxs: Transaction[] = [];
-    let duplicateCount = 0;
-    let lowConfidenceCount = 0;
-    let shouldRecalculate = false;
+      for (const tx of transactions) {
+        const candidate: Transaction = {
+          date: tx.date,
+          ...(tx.isDateGuessed ? { isDateGuessed: true } : {}),
+          monthKey: tx.date.slice(0, 7),
+          type: tx.type,
+          amount: Math.round(tx.amount),
+          category: tx.category,
+          description: tx.description,
+          channel: tx.channel,
+          sourceType: tx.sourceType,
+          ...(tx.sourceId ? { sourceId: tx.sourceId } : {}),
+          confidence: tx.confidence,
+          needsReview: false,
+          isDuplicate: false,
+          status: tx.status,
+          createdAt: nowIso,
+        };
 
-    for (const tx of transactions) {
-      const confidence = tx.confidence ?? 1;
-      const candidate: Transaction = {
-        date: tx.date,
-        ...(tx.isDateGuessed ? { isDateGuessed: true } : {}),
-        monthKey: tx.date.slice(0, 7),
-        type: tx.type,
-        amount: Math.round(tx.amount),
-        category: tx.category,
-        description: tx.description,
-        channel: tx.channel,
-        sourceType: tx.sourceType,
-        ...(tx.sourceId ? { sourceId: tx.sourceId } : {}),
-        confidence,
-        needsReview: false,
-        isDuplicate: false,
-        status: tx.status,
-        createdAt: nowIso,
+        const { isDuplicate, matchedTxId } = detectDuplicateTransaction(
+          candidate,
+          current.transactions,
+          savedTxs
+        );
+        const isLowConfidence = tx.confidence < 0.85;
+        if (isDuplicate) duplicateCount++;
+        if (isLowConfidence) lowConfidenceCount++;
+        const needsReview = isDuplicate || isLowConfidence;
+
+        const txToSave: Transaction = {
+          ...candidate,
+          isDuplicate,
+          ...(matchedTxId ? { duplicateOf: matchedTxId } : {}),
+          needsReview,
+          status: needsReview ? "draft" : tx.status,
+        };
+        const newDocRef = txCollection.doc();
+        t.set(newDocRef, txToSave);
+        savedTxs.push({ ...txToSave, id: newDocRef.id });
+      }
+
+      const hasConfirmed = savedTxs.some((tx) => tx.status === "confirmed");
+      return {
+        data: hasConfirmed
+          ? { ...current, transactions: [...current.transactions, ...savedTxs] }
+          : null,
+        result: { savedTxs, duplicateCount, lowConfidenceCount },
       };
-
-      const dupCheck = detectDuplicateTransaction(
-        candidate,
-        existingTxs,
-        savedTxs
-      );
-      const isDuplicate = dupCheck.isDuplicate;
-      const isLowConfidence = confidence < 0.85;
-
-      if (isDuplicate) duplicateCount++;
-      if (isLowConfidence) lowConfidenceCount++;
-
-      const needsReview = isDuplicate || isLowConfidence;
-      const finalStatus = needsReview ? "draft" : tx.status;
-      if (finalStatus === "confirmed") shouldRecalculate = true;
-
-      const newDocRef = txCollection.doc();
-      const txToSave: Transaction = {
-        ...candidate,
-        isDuplicate,
-        ...(dupCheck.matchedTxId ? { duplicateOf: dupCheck.matchedTxId } : {}),
-        needsReview,
-        status: finalStatus,
-      };
-
-      batch.set(newDocRef, txToSave);
-
-      const savedWithId: Transaction = { ...txToSave, id: newDocRef.id };
-      savedTxs.push(savedWithId);
-    }
-
-    await batch.commit();
-
-    let latestScore: ReadinessScore | null = null;
-    if (shouldRecalculate) {
-      const recalc = await recalculateUserFinancials(uid);
-      latestScore = recalc.latestScore;
-    }
+    });
+    const { savedTxs, duplicateCount, lowConfidenceCount } = result;
 
     res.json({
       message: `${savedTxs.length} transaksi tersimpan (${duplicateCount} terindikasi ganda, ${lowConfidenceCount} perlu dicek ulang).`,
@@ -151,30 +154,26 @@ router.post(
       req.body ?? {}
     );
 
-    const txCollection = getUserRef(uid)
-      .collection("transactions");
-    const batch = db.batch();
-    let confirmedCount = 0;
-
-    for (const txId of transactionIds) {
-      const docRef = txCollection.doc(txId);
-      const snap = await docRef.get();
-      if (!snap.exists) continue;
-
-      batch.update(docRef, {
-        status: "confirmed",
-        needsReview: false,
-        isDuplicate: false,
-        duplicateOf: FieldValue.delete(),
+    const selectedIds = new Set(transactionIds);
+    const txCollection = getUserRef(uid).collection("transactions");
+    const {
+      result: confirmedCount,
+      summaries,
+      latestScore,
+    } = await changeUserData(uid, (current, t) => {
+      let count = 0;
+      const updated = current.transactions.map((tx): Transaction => {
+        if (!tx.id || !selectedIds.has(tx.id)) return tx;
+        count++;
+        t.update(txCollection.doc(tx.id), {
+          ...CONFIRMED,
+          duplicateOf: FieldValue.delete(),
+        });
+        const { duplicateOf: _removed, ...rest } = tx;
+        return { ...rest, ...CONFIRMED };
       });
-      confirmedCount++;
-    }
-
-    if (confirmedCount > 0) {
-      await batch.commit();
-    }
-
-    const { summaries, latestScore } = await recalculateUserFinancials(uid);
+      return { data: { ...current, transactions: updated }, result: count };
+    });
 
     res.json({
       message: `${confirmedCount} transaksi dikonfirmasi.`,
@@ -195,43 +194,39 @@ router.post(
       req.body ?? {}
     );
 
-    const txRef = getUserRef(uid)
-      .collection("transactions")
-      .doc(transactionId);
-    const snap = await txRef.get();
-
-    if (!snap.exists) {
-      throw new ApiError(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
-    }
-
-    const updates: Record<string, string | number | boolean | FieldValue> = {};
-    if (changes.date !== undefined) {
-      updates.date = changes.date;
-      updates.monthKey = changes.date.slice(0, 7);
-      updates.isDateGuessed = FieldValue.delete();
-    }
-    if (changes.type !== undefined) updates.type = changes.type;
-    if (changes.amount !== undefined) updates.amount = Math.round(changes.amount);
-    if (changes.category !== undefined) updates.category = changes.category;
-    if (changes.description !== undefined) updates.description = changes.description;
-    if (changes.channel !== undefined) updates.channel = changes.channel;
-    if (changes.status !== undefined) {
-      updates.status = changes.status;
-      if (changes.status === "confirmed") {
-        updates.needsReview = false;
-        updates.isDuplicate = false;
-        updates.duplicateOf = FieldValue.delete();
+    const txRef = getUserRef(uid).collection("transactions").doc(transactionId);
+    const {
+      result: transaction,
+      summaries,
+      latestScore,
+    } = await changeUserData(uid, (current, t) => {
+      const saved = findTransaction(current.transactions, transactionId);
+      const updated: Transaction = {
+        ...saved,
+        ...changes,
+        ...(changes.amount !== undefined
+          ? { amount: Math.round(changes.amount) }
+          : {}),
+        ...(changes.status === "confirmed" ? CONFIRMED : {}),
+      };
+      if (changes.date !== undefined) {
+        updated.monthKey = changes.date.slice(0, 7);
+        delete updated.isDateGuessed;
       }
-    }
+      if (changes.status === "confirmed") delete updated.duplicateOf;
 
-    await txRef.update(updates);
-    const { summaries, latestScore } = await recalculateUserFinancials(uid);
-
-    const updatedSnap = await txRef.get();
-    const transaction: Transaction = {
-      ...(updatedSnap.data() as Transaction),
-      id: updatedSnap.id,
-    };
+      const { id: _id, ...data } = updated;
+      t.set(txRef, data);
+      return {
+        data: {
+          ...current,
+          transactions: current.transactions.map((tx) =>
+            tx.id === transactionId ? updated : tx
+          ),
+        },
+        result: updated,
+      };
+    });
 
     res.json({
       message: "Transaksi berhasil diperbarui.",
@@ -252,17 +247,26 @@ router.post(
       req.body ?? {}
     );
 
-    const txRef = getUserRef(uid)
-      .collection("transactions")
-      .doc(transactionId);
-    const snap = await txRef.get();
+    const txCollection = getUserRef(uid).collection("transactions");
+    const { summaries, latestScore } = await changeUserData(uid, (current, t) => {
+      const deleted = findTransaction(current.transactions, transactionId);
+      const remaining = current.transactions.filter((tx) => tx !== deleted);
+      const relinked = new Map(
+        relinkDuplicates(deleted, remaining).map((tx) => [tx.id, tx])
+      );
 
-    if (!snap.exists) {
-      throw new ApiError(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
-    }
-
-    await txRef.delete();
-    const { summaries, latestScore } = await recalculateUserFinancials(uid);
+      t.delete(txCollection.doc(transactionId));
+      for (const { id, ...data } of relinked.values()) {
+        if (id) t.set(txCollection.doc(id), data);
+      }
+      return {
+        data: {
+          ...current,
+          transactions: remaining.map((tx) => relinked.get(tx.id) ?? tx),
+        },
+        result: null,
+      };
+    });
 
     res.json({
       message: "Transaksi berhasil dihapus.",

@@ -149,6 +149,23 @@ export function detectDuplicateTransaction(
 }
 
 /**
+ * Kalau transaksi aslinya dihapus, salinan pertama menggantikannya dan tetap draft
+ * sampai dikonfirmasi. Salinan lain menunjuk ke pengganti itu.
+ */
+export function relinkDuplicates(
+  deleted: Transaction,
+  remaining: Transaction[]
+): Transaction[] {
+  const copies = remaining.filter((tx) => tx.duplicateOf === deleted.id);
+  const newTarget = deleted.duplicateOf ?? copies[0]?.id;
+  return copies.map((tx) => {
+    if (tx.id !== newTarget) return { ...tx, duplicateOf: newTarget };
+    const { duplicateOf: _removed, ...original } = tx;
+    return { ...original, isDuplicate: false };
+  });
+}
+
+/**
  * Bulan yang dipakai menilai omzet dan laba: maksimal 6 bulan kalender yang sudah
  * selesai. Bulan kosong di antaranya dihitung nol. Bulan berjalan belum lengkap,
  * jadi cuma dipakai kalau belum ada bulan lain.
@@ -217,7 +234,7 @@ export function calculateIdeaFinance(
       note: `Omzet menu ini baru turun kalau lebih dari ${Math.round(maxCustomerLoss * 100)}% pembelinya berhenti beli.`,
     };
   }
-  const extraBuyers = Math.ceil((currentPrice / newPrice - 1) * 100);
+  const extraBuyers = Math.ceil(((currentPrice - newPrice) * 100) / newPrice);
   return {
     averageNetProfit,
     maxCustomerLoss: null,
