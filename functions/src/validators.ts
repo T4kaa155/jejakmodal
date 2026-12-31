@@ -119,3 +119,31 @@ export const deleteTransactionSchema = z.object({
 export const deleteAccountDataSchema = z.object({
   deleteAuthUser: z.boolean().optional(),
 });
+
+export const extractTransactionsSchema = z
+  .object({
+    sourceType: z.enum(["receipt_img", "wa_chat_txt", "qris_mutation"]),
+    files: z
+      .array(
+        z.object({
+          mimeType: z.enum(
+            ["image/jpeg", "image/png", "image/webp"],
+            "Format gambar harus JPEG, PNG, atau WebP"
+          ),
+          dataBase64: z.base64("Isi gambar harus base64 tanpa awalan data:").min(1),
+        })
+      )
+      .min(1, "Minimal kirim 1 gambar")
+      .max(5, "Maksimal 5 gambar per kiriman")
+      .optional(),
+    text: z
+      .string()
+      .trim()
+      .min(1, "Teks tidak boleh kosong")
+      .max(200_000, "Teks terlalu panjang, kirim periode yang lebih pendek")
+      .optional(),
+  })
+  .refine(
+    (data) => (data.files === undefined) !== (data.text === undefined),
+    "Kirim salah satu: files atau text."
+  );

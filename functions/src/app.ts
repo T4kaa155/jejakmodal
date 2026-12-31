@@ -16,11 +16,14 @@ import {
 } from "./services/finance";
 import { simulateKur as runKurSimulation } from "./services/kur";
 import { calculateReadinessScore } from "./services/scoring";
+import { extractTransactions } from "./services/ai/extract";
+import { AiError, AiErrorCode, generateJson } from "./services/ai/gemini";
 import {
   addTransactionsSchema,
   confirmTransactionsSchema,
   deleteAccountDataSchema,
   deleteTransactionSchema,
+  extractTransactionsSchema,
   simulateKurSchema,
   updateTransactionSchema,
   userProfileSchema,
@@ -58,7 +61,20 @@ class ApiError extends Error {
   }
 }
 
+const AI_HTTP_STATUS: Record<AiErrorCode, number> = {
+  UNREADABLE_INPUT: 422,
+  RESOURCE_EXHAUSTED: 429,
+  UNAVAILABLE: 503,
+};
+
 function handleError(res: Response, err: unknown): void {
+  if (err instanceof AiError) {
+    res.status(AI_HTTP_STATUS[err.code]).json({
+      error: { status: err.code, message: err.message },
+    });
+    return;
+  }
+
   if (err instanceof ApiError) {
     res.status(err.httpStatus).json({
       error: { status: err.code, message: err.message },
@@ -91,6 +107,16 @@ function validateInput<T>(
     throw new ApiError(400, "INVALID_ARGUMENT", `Data tidak valid: ${messages}`);
   }
   return result.data;
+}
+
+function getTodayWib(): string {
+  // Locale en-CA menghasilkan format YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 function getCurrentMonthKeyWib(): string {
@@ -240,6 +266,15 @@ app.use(
         error: {
           status: "INVALID_ARGUMENT",
           message: "Format JSON pada body request tidak valid.",
+        },
+      });
+      return;
+    }
+    if (err.type === "entity.too.large") {
+      res.status(413).json({
+        error: {
+          status: "PAYLOAD_TOO_LARGE",
+          message: "File terlalu besar. Kecilkan foto atau kirim sebagian dulu.",
         },
       });
       return;
@@ -396,6 +431,37 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
     handleError(res, err);
   }
 });
+
+// Membaca nota, chat WA, atau mutasi QRIS. Hasilnya belum disimpan: user mengecek
+// dulu, lalu frontend mengirimnya ke /addTransactions.
+router.post(
+  "/extractTransactions",
+  requireAuth,
+  async (req: Request, res: Response) => {
+    try {
+      const uid = String(res.locals.uid);
+      const input = validateInput(extractTransactionsSchema, req.body ?? {});
+
+      let ownerNames: string[] = [];
+      if (input.sourceType === "wa_chat_txt") {
+        const profileSnap = await db.collection("users").doc(uid).get();
+        const profile = profileSnap.data() as Partial<UserProfile> | undefined;
+        ownerNames = [profile?.ownerName, profile?.businessName].filter(
+          (name): name is string => Boolean(name)
+        );
+      }
+
+      const result = await extractTransactions(
+        input,
+        { today: getTodayWib(), ownerNames },
+        generateJson
+      );
+      res.json(result);
+    } catch (err) {
+      handleError(res, err);
+    }
+  }
+);
 
 router.post(
   "/confirmTransactions",

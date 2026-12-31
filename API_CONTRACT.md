@@ -238,3 +238,22 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 - **`GET /getDashboardSummary`**: response kini menyertakan `scoreHistory` (array snapshot bulanan `readiness_scores/{YYYY-MM}`, urut lama ke baru, maks 12 bulan) untuk grafik progres skor.
 - **`POST /simulateKur`**: menerima flag opsional `saveAsTarget: true` untuk menyimpan plafon & tenor ke profil user sekaligus mengembalikan `latestScore` terbaru (`loanTarget` berisi `{ targetPlafond, targetTenorMonths, source }` atau `null` jika belum diisi).
 - **`POST /deleteAccountData`** *(Endpoint ke-8)*: menghapus seluruh data user di Firestore (`profile`, `transactions`, `monthly_summaries`, `readiness_scores`). Kirim `{ "deleteAuthUser": true }` jika ingin sekaligus menghapus akun Firebase Auth.
+
+## Fitur AI: Baca Transaksi (31 Des 2026)
+
+### `POST /extractTransactions` *(Endpoint ke-9)*
+Membaca nota, chat WA, atau mutasi QRIS jadi daftar transaksi. **Belum menyimpan apa pun**: tampilkan hasilnya ke user untuk dicek, lalu kirim `transactions` ke `POST /addTransactions`.
+
+**Body:** `sourceType` (`"receipt_img"`, `"wa_chat_txt"`, atau `"qris_mutation"`) dan salah satu dari:
+- `files`: 1 sampai 5 gambar `{ "mimeType": "image/jpeg", "dataBase64": "..." }` (JPEG, PNG, atau WebP, tanpa awalan `data:`). Seluruh body maksimal 2 MB, jadi kecilkan foto dulu.
+- `text`: isi ekspor chat WA atau mutasi, maksimal 200.000 karakter.
+
+**Response `200`:** `{ sourceId, transactions, warnings }`. Isi `transactions` sama dengan format `/addTransactions`, ditambah `evidence` (potongan teks asli, otomatis diabaikan saat disimpan). `warnings` berisi kalimat yang perlu ditampilkan ke user.
+
+**Error tambahan:** `413 PAYLOAD_TOO_LARGE`, `422 UNREADABLE_INPUT`, `429 RESOURCE_EXHAUSTED`, `503 UNAVAILABLE`.
+
+**Privasi:** di chat WA, nama pengirim dan nomor HP disamarkan di server sebelum dikirim ke Gemini. Yang belum bisa disamarkan otomatis: nama orang lain yang disebut di isi chat, nama di mutasi, dan tulisan di gambar.
+
+**Environment Variables di Vercel:** `GEMINI_API_KEY` (wajib) dan `GEMINI_MODEL` (opsional, default `gemini-3.8-flash`).
+
+**Tes:** `cd functions && npm test` (memakai jawaban Gemini tiruan, tidak butuh API key).
