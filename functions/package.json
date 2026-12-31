@@ -4,7 +4,7 @@
     "build": "tsc",
     "build:watch": "tsc --watch",
     "test": "npm run build && node --test \"test/*.test.mjs\"",
-    "test:emulator": "npx -y firebase-tools@15 emulators:exec --only auth,firestore --project demo-jejakmodal \"npm test\"",
+    "test:emulator": "node lokal.mjs tes",
     "serve": "npm run build && firebase emulators:start --only functions",
     "shell": "npm run build && firebase functions:shell",
     "start": "npm run shell",

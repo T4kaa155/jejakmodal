@@ -1,4 +1,5 @@
-// Dipanggil "npm run lokal": menyiapkan Java, lalu menyalakan emulator Firebase dan server-lokal.mjs.
+// Dipanggil "npm run lokal" dan "npm run test:emulator": menyiapkan Java, lalu menyalakan
+// emulator Firebase dengan server-lokal.mjs atau tes otomatis.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -44,8 +45,12 @@ if (process.platform === "win32") {
   env.JAVA_TOOL_OPTIONS = `${env.JAVA_TOOL_OPTIONS ?? ""} -Djdk.net.unixdomain.tmpdir="${soket}"`.trim();
 }
 
+const perintah =
+  process.argv[2] === "tes"
+    ? '"npm test"'
+    : '--ui "node --env-file-if-exists=.env.local server-lokal.mjs"';
 const emulator = spawn(
-  'npx -y firebase-tools@15 emulators:exec --ui --only auth,firestore --project demo-jejakmodal "node --env-file-if-exists=.env.local server-lokal.mjs"',
+  `npx -y firebase-tools@15 emulators:exec --only auth,firestore --project demo-jejakmodal ${perintah}`,
   { cwd: folder, env, shell: true, stdio: "inherit" }
 );
 // Ctrl+C juga sampai ke emulator; tunggu sampai emulatornya mati dengan rapi.
