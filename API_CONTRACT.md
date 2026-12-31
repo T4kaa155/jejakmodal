@@ -491,3 +491,38 @@ Membandingkan tebakan Ruang Uji dengan penjualan yang tercatat, setelah idenya b
 - Hasilnya tersimpan di kolom `realResult` pada dokumen ide yang sama.
 
 **Pengaruhnya ke `/testIdea`:** maksimal 3 hasil terbaru yang jelas (`as_predicted`, `better`, atau `worse`) ikut dikirim ke AI untuk mengoreksi tebakan berikutnya. Jumlahnya ada di kolom baru `realResultsUsed`. Kalau lebih dari 0, tulis di layar bahwa tebakannya sudah dikoreksi dengan hasil asli, karena alasan dari AI belum tentu menyebutnya.
+
+## Fitur AI: Penasihat Skor (1 Jan 2027)
+
+### `POST /explainScore` *(Endpoint ke-15)*
+Menjelaskan Skor Kesiapan Modal dan langkah untuk menaikkannya. **Skor dan poinnya dihitung server**, sedangkan AI menulis penjelasannya. Kalau belum ada transaksi, penjelasannya memakai teks bawaan tanpa memanggil AI. Butuh profil usaha. Kalau belum ada, dibalas `400 FAILED_PRECONDITION`.
+
+**Body:** `{}` atau `{ "forceNew": true }`.
+
+**Response `200`:**
+```json
+{
+  "totalScore": 64,
+  "categoryLabel": "Perlu Perbaikan",
+  "nextCategory": { "label": "Siap Ajukan", "pointsNeeded": 11 },
+  "potentialScore": 90,
+  "summary": "Omzetmu sudah stabil. Yang paling menahan skormu adalah uang usaha yang masih tercampur.",
+  "steps": [
+    {
+      "id": "separate_account",
+      "title": "Pisahkan rekening usaha dan pribadi",
+      "points": 8,
+      "why": "Uang usaha yang tercampur uang pribadi susah dibuktikan ke bank.",
+      "firstStep": "Buka satu rekening yang cuma dipakai untuk usaha."
+    }
+  ],
+  "isReused": false
+}
+```
+- Contoh di atas cuma menampilkan satu langkah. `steps` sudah urut dari yang sebaiknya dikerjakan dulu, dan kosong kalau tidak ada yang perlu diperbaiki.
+- `points` adalah tambahan skor kalau langkah itu saja yang dilakukan, atau `null` kalau belum bisa dihitung. Jangan dijumlahkan di layar, karena beberapa langkah saling memengaruhi. Pakai `potentialScore`, yaitu skor kalau semua langkah yang ada poinnya sudah dilakukan.
+- `nextCategory` bernilai `null` kalau sudah "Siap Ajukan".
+- Isi `id`: `record_transactions`, `separate_account`, `business_qris`, `business_license`, `identity_documents`, `tax_number`, `set_loan_target`, `lower_plafond`, `digital_sales`, `fill_missing_months`, `grow_sales`. Bisa dipakai untuk mengarahkan tombol, misal `set_loan_target` ke simulasi KUR dan `grow_sales` ke Ruang Uji.
+- Kalau AI menyebut angka yang tidak ada di data atau menjanjikan pinjaman cair, kalimat itu diganti penjelasan bawaan dari server.
+- Tulis di layar bahwa skor ini **perkiraan kesiapan, bukan persetujuan bank**. Profil baru diubah setelah langkahnya benar-benar dilakukan.
+- Nama pemilik dan nama usaha tidak dikirim ke Gemini. Penjelasannya tersimpan 30 hari dan otomatis dibuat baru kalau datanya berubah.

@@ -78,6 +78,21 @@ export interface ReadinessScore {
 } | null;
 }
 
+export interface ScoreAdvice {
+  totalScore: number;
+  categoryLabel: ReadinessScore["categoryLabel"];
+  nextCategory: { label: ReadinessScore["categoryLabel"]; pointsNeeded: number } | null;
+  potentialScore: number; // kalau semua langkah yang poinnya pasti sudah dilakukan
+  summary: string;
+  steps: Array<{
+    id: string;
+    title: string;
+    points: number | null; // null kalau belum bisa dihitung
+    why: string;
+    firstStep: string;
+  }>;
+}
+
 export type KurBankName = "BRI" | "BNI" | "Bank Mandiri";
 
 export interface KurSimulationResult {

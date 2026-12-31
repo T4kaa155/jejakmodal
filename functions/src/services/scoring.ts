@@ -9,7 +9,7 @@ import { getCurrentMonthKeyWib } from "../dates";
 import { getAverageNetProfit, getScoringMonths } from "./finance";
 import { simulateKur } from "./kur";
 
-const MAX_SCORE = {
+export const MAX_SCORE = {
   stability: 20,
   trend: 15,
   digitalTrail: 15,

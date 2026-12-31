@@ -3,14 +3,17 @@ import { getCurrentMonthKeyWib } from "../dates";
 import { ApiError } from "../errors";
 import { getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
+import { createSavedAi } from "../services/ai/saved-answers";
+import { adviseScore } from "../services/ai/score-advice";
 import { simulateKur as runKurSimulation } from "../services/kur";
+import { planScoreActions } from "../services/score-plan";
 import {
   changeUserData,
   getRecentNetProfit,
   recalculateUserFinancials,
 } from "../store";
-import { MonthlySummary, ReadinessScore, UserProfile } from "../types";
-import { simulateKurSchema } from "../validators";
+import { MonthlySummary, ReadinessScore, ScoreAdvice, UserProfile } from "../types";
+import { explainScoreSchema, simulateKurSchema } from "../validators";
 
 const router = Router();
 
@@ -119,6 +122,52 @@ router.post(
     }
 
     res.json(result);
+  })
+);
+
+// Skor dan poinnya dihitung kode. AI cuma menjelaskannya.
+router.post(
+  "/explainScore",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const { forceNew } = validateInput(explainScoreSchema, req.body ?? {});
+
+    const userRef = getUserRef(uid);
+    const [profileSnap, summariesSnap] = await Promise.all([
+      userRef.get(),
+      userRef.collection("monthly_summaries").orderBy("monthKey").get(),
+    ]);
+    if (!profileSnap.exists) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Lengkapi profil usaha dulu supaya skornya bisa dihitung."
+      );
+    }
+
+    const profile = profileSnap.data() as UserProfile;
+    const plan = planScoreActions(
+      profile,
+      summariesSnap.docs.map((doc) => doc.data() as MonthlySummary),
+      getCurrentMonthKeyWib()
+    );
+    const ai = createSavedAi(uid, forceNew);
+    const advice = await adviseScore(
+      plan,
+      profile.businessCategory,
+      ai.generateJson
+    );
+    await ai.save();
+
+    const result: ScoreAdvice = {
+      totalScore: plan.score.totalScore,
+      categoryLabel: plan.score.categoryLabel,
+      nextCategory: plan.nextCategory,
+      potentialScore: plan.potentialScore,
+      ...advice,
+    };
+    res.json({ ...result, isReused: ai.isReused() });
   })
 );
 

@@ -221,3 +221,29 @@ test("error AI menyebut berapa lama harus menunggu", opts, async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test("penasihat skor butuh profil, lalu poinnya cocok dengan dashboard", opts, async () => {
+  process.env.GEMINI_API_KEY = "kunci-tes";
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  const answer = { summary: "Usahamu sudah tercatat.", steps: [{ id: "business_qris", why: "Pembayaran jadi tercatat.", firstStep: "Tanya bank soal QRIS usaha." }] };
+  globalThis.fetch = (url, init) => {
+    if (!String(url).includes("generativelanguage")) return realFetch(url, init);
+    calls++;
+    return Promise.resolve(Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  };
+  try {
+    assert.equal((await api("/explainScore")).json.error.status, "FAILED_PRECONDITION");
+    await api("/saveUserProfile", profile);
+    await api("/addTransactions", { transactions: [tx({ amount: 5000000 })] });
+    const first = await api("/explainScore");
+    const { latestScore } = (await api("/getDashboardSummary")).json;
+    assert.deepEqual([first.status, first.json.totalScore, first.json.categoryLabel], [200, latestScore.totalScore, latestScore.categoryLabel]);
+    assert.deepEqual([first.json.steps[0].id, first.json.steps[0].points, first.json.isReused], ["set_loan_target", null, false]);
+    assert.equal((await api("/explainScore")).json.isReused, true);
+    assert.equal(calls, 1);
+    assert.equal((await api("/explainScore", { forceNew: true })).json.isReused, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
