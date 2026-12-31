@@ -61,6 +61,17 @@ test("kenaikan besar punya reaksi minimal sesuai kepekaan harga", async () => {
   assert.deepEqual([kecil.riskShare, kecil.reactions[0].isAdjusted], [0, false]);
 });
 
+test("hasil Uji Nyata yang jelas ikut dipakai AI untuk mengoreksi tebakan", async () => {
+  const pernah = (outcome, salesChange) => ({ idea: harga, realResult: { outcome, salesChange, predictedChange: -0.45 } });
+  const kirim = async (pastTests) => {
+    let request;
+    const hasil = await testIdea(harga, set(1), [], async (r) => ((request = JSON.stringify(r)), { summary: "s", suggestion: "s", reactions: [reaksi("per_1", "stay")] }), pastTests);
+    return [hasil.realResultsUsed, request.includes("hasilNyata"), request.includes("-5%")];
+  };
+  assert.deepEqual(await kirim([pernah("better", -0.05), pernah("unclear", -0.05), pernah("not_enough_data", null), { idea: harga }]), [1, true, true]);
+  assert.deepEqual(await kirim([pernah("unclear", -0.05)]), [0, false, false]);
+});
+
 test("harga turun tidak langsung disebut jalan karena butuh pembeli tambahan", async () => {
   const { verdict } = await uji(set(1), [reaksi("per_1", "stay")], { ...harga, newPrice: 10000 });
   assert.equal(verdict, "revise");

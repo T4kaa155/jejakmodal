@@ -200,9 +200,16 @@ export const testIdeaSchema = z
     "Harga baru harus beda dari harga lama."
   );
 
+const testIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]+$/, "testId tidak valid");
+
+export const compareRealSalesSchema = z.object({
+  testId: testIdSchema,
+  startDate: pastDate("Tanggal mulai"),
+});
+
 export const createPromoSchema = z.object({
-  testId: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]+$/, "testId tidak valid"),
+  testId: testIdSchema,
   channel: z.enum(["whatsapp", "instagram"]).default("whatsapp"),
 });

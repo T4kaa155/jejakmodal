@@ -9,14 +9,21 @@ import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
 import { calculateIdeaFinance } from "../services/finance";
+import { compareRealSales } from "../services/real-result";
 import {
   getLatestReviews,
   getOwnerNames,
   getRecentNetProfit,
   getSavedProfile,
+  getTransactions,
 } from "../store";
-import { IdeaTest, PersonaSet, PromoSet, Review } from "../types";
-import { createPromoSchema, importReviewsSchema, testIdeaSchema } from "../validators";
+import { IdeaTest, PersonaSet, PromoSet, RealResult, Review } from "../types";
+import {
+  compareRealSalesSchema,
+  createPromoSchema,
+  importReviewsSchema,
+  testIdeaSchema,
+} from "../validators";
 
 const router = Router();
 
@@ -94,9 +101,14 @@ router.post(
     const idea = validateInput(testIdeaSchema, req.body ?? {});
 
     const userRef = getUserRef(uid);
-    const [personaSnap, reviews] = await Promise.all([
+    const [personaSnap, reviews, pastSnap] = await Promise.all([
       userRef.collection("personas").doc("latest").get(),
       getLatestReviews(uid),
+      userRef
+        .collection("idea_tests")
+        .orderBy("realResult.createdAt", "desc")
+        .limit(10)
+        .get(),
     ]);
     if (!personaSnap.exists) {
       throw new ApiError(
@@ -107,7 +119,13 @@ router.post(
     }
 
     const [reaction, averageNetProfit] = await Promise.all([
-      testIdea(idea, personaSnap.data() as PersonaSet, reviews, generateJson),
+      testIdea(
+        idea,
+        personaSnap.data() as PersonaSet,
+        reviews,
+        generateJson,
+        pastSnap.docs.map((doc) => doc.data() as IdeaTest)
+      ),
       getRecentNetProfit(uid),
     ]);
     const testRef = userRef.collection("idea_tests").doc();
@@ -174,6 +192,40 @@ router.post(
     };
     await testRef.update({ [`promos.${channel}`]: result });
     res.json({ testId, channel, ...result });
+  })
+);
+
+// Uji Nyata: tebakan Ruang Uji dibandingkan dengan penjualan yang tercatat.
+router.post(
+  "/compareRealSales",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const { testId, startDate } = validateInput(
+      compareRealSalesSchema,
+      req.body ?? {}
+    );
+
+    const testRef = getUserRef(uid).collection("idea_tests").doc(testId);
+    const [testSnap, transactions] = await Promise.all([
+      testRef.get(),
+      getTransactions(uid),
+    ]);
+    if (!testSnap.exists) {
+      throw new ApiError(404, "NOT_FOUND", "Hasil Ruang Uji tidak ditemukan.");
+    }
+
+    const realResult: RealResult = {
+      ...compareRealSales(
+        testSnap.data() as IdeaTest,
+        transactions,
+        startDate,
+        getTodayWib()
+      ),
+      createdAt: new Date().toISOString(),
+    };
+    await testRef.update({ realResult });
+    res.json({ testId, ...realResult });
   })
 );
 

@@ -26,3 +26,7 @@ export function shiftMonthKey(monthKey: string, offset: number): string {
   const [year, month] = monthKey.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
 }
+
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+}

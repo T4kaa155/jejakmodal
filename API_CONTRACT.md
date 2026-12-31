@@ -379,6 +379,7 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
   "suggestion": "Naik 1.000 dulu, lalu bikin paket kantoran.",
   "confidenceLevel": "low",
   "warnings": [],
+  "realResultsUsed": 0,
   "createdAt": "2026-12-31T12:00:00.000Z"
 }
 ```
@@ -422,3 +423,38 @@ Menulis satu caption untuk tiap persona dari ide yang sudah diuji di Ruang Uji.
 - Hasilnya tersimpan di dokumen ide yang sama (`users/{uid}/idea_tests/{testId}`, kolom `promos.whatsapp` atau `promos.instagram`) dan menimpa versi sebelumnya. Aplikasi ini tidak mengirim promonya, user yang menyalin sendiri.
 - Nama usaha tidak dikirim ke Gemini. Server yang memasangnya ke caption.
 - **Error:** `404 NOT_FOUND` kalau `testId` tidak ada. `400 FAILED_PRECONDITION` kalau hasil idenya `"stop"`, atau persona sudah dibuat ulang sejak ide diuji.
+
+## Uji Nyata (31 Des 2026)
+
+### `POST /compareRealSales` *(Endpoint ke-14)*
+Membandingkan tebakan Ruang Uji dengan penjualan yang tercatat, setelah idenya benar-benar dijalankan. Tidak memakai AI.
+
+**Body:** `testId` dari `/testIdea`, dan `startDate` (tanggal ide mulai dijalankan, `YYYY-MM-DD`).
+
+**Response `200`:**
+```json
+{
+  "testId": "k3Jd8sLq0aZx",
+  "startDate": "2026-11-01",
+  "outcome": "better",
+  "scope": "menu",
+  "before": { "from": "2026-10-04", "to": "2026-10-31", "salesCount": 140, "revenue": 1680000 },
+  "after": { "from": "2026-11-01", "to": "2026-11-28", "salesCount": 133, "revenue": 1862000 },
+  "predictedChange": -0.45,
+  "salesChange": -0.05,
+  "salesChangeRange": { "low": -0.2539, "high": 0.21 },
+  "summary": "Jumlah penjualan turun 5%, sedangkan tebakannya turun 45%. Hasilnya lebih baik dari tebakan. Omzetnya naik 11%.",
+  "nextCheckDate": null,
+  "warnings": [],
+  "createdAt": "2026-12-31T12:00:00.000Z"
+}
+```
+- `outcome`: `"as_predicted"`, `"better"`, `"worse"`, `"unclear"` (datanya belum cukup untuk memastikan), atau `"not_enough_data"` (`salesChange` dan `salesChangeRange` bernilai `null`).
+- Yang dibandingkan 1 sampai 4 minggu penuh sebelum dan sesudah `startDate`. Hari ini tidak ikut. `nextCheckDate` adalah tanggal saat datanya bertambah seminggu lagi, atau `null` kalau sudah 4 minggu. Boleh dipanggil berkali-kali, hasil terakhir menimpa yang lama.
+- Yang dihitung cuma pemasukan yang sudah dikonfirmasi. **Satu transaksi dianggap satu pembelian**, jadi catatan total per hari dibalas `"not_enough_data"`.
+- `scope`: `"menu"` kalau nama menunya cukup sering tertulis di catatan, selain itu `"all"`.
+- `salesChangeRange` adalah rentang wajar, karena jumlah penjualan memang naik turun sendiri. Tampilkan bersama `salesChange`.
+- Layar hasil perlu menulis bahwa hari libur, cuaca, dan promo lain juga bisa memengaruhi penjualan. Jadi ini **bukan bukti pasti**.
+- Hasilnya tersimpan di kolom `realResult` pada dokumen ide yang sama.
+
+**Pengaruhnya ke `/testIdea`:** maksimal 3 hasil terbaru yang jelas (`as_predicted`, `better`, atau `worse`) ikut dikirim ke AI untuk mengoreksi tebakan berikutnya. Jumlahnya ada di kolom baru `realResultsUsed`. Kalau lebih dari 0, tulis di layar bahwa tebakannya sudah dikoreksi dengan hasil asli, karena alasan dari AI belum tentu menyebutnya.

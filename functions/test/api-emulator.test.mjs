@@ -131,6 +131,16 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     const tersimpan = await db.collection("users").doc(uid).collection("idea_tests").doc(testId).get();
     assert.deepEqual(tersimpan.data().promos, { [channel]: isi });
 
+    const mulai = "2026-11-01";
+    const hari = (i) => new Date(Date.parse("2026-10-04") + i * 864e5).toISOString().slice(0, 10);
+    await api("/addTransactions", { transactions: Array.from({ length: 168 }, (_, i) => tx({ date: hari(Math.floor(i / 3)), sourceType: "manual" })) });
+    assert.equal((await api("/compareRealSales", { testId: "takada", startDate: mulai })).status, 404);
+    const nyata = await api("/compareRealSales", { testId, startDate: mulai });
+    assert.deepEqual([nyata.status, nyata.json.outcome, nyata.json.after.salesCount], [200, "as_predicted", 84]);
+    answer = { summary: "s", suggestion: "s", reactions: [react("per_1", "stay"), react("per_2", "stay")] };
+    const lagi = await api("/testIdea", { type: "promo", description: "Beli 10 gratis 2" });
+    assert.equal(lagi.json.realResultsUsed, 1);
+
     answer = { personas: [persona("A", ["r1", "r2"]), persona("B", ["r3"])], wishes: [] };
     await api("/buildPersonas");
     const basi = await api("/createPromo", { testId });
@@ -138,7 +148,7 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
 
     const deleted = await api("/deleteAccountData");
     const { reviews: nReviews, personas: nPersonas, ideaTests } = deleted.json.deleted;
-    assert.deepEqual([nReviews, nPersonas, ideaTests], [12, 1, 2]);
+    assert.deepEqual([nReviews, nPersonas, ideaTests], [12, 1, 3]);
     assert.equal((await api("/testIdea", harga)).json.error.status, "FAILED_PRECONDITION");
   } finally {
     globalThis.fetch = realFetch;

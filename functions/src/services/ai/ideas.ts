@@ -9,6 +9,7 @@ const MAX_QUOTES = 2;
 const GO_LIMIT = 0.2;
 const STOP_LIMIT = 0.5;
 const MAX_PRICE_REVIEWS = 30;
+const MAX_REAL_RESULTS = 3;
 /**
  * Asumsi kami, bukan hasil data: mulai kenaikan harga segini, reaksi kelompok minimal
  * ragu atau pindah. Perlu karena AI sering menilai kenaikan kecil dan besar sama saja.
@@ -84,9 +85,16 @@ const OTHER_RULES = [
   "Kalau idenya tidak menyentuh kelompok itu, misalnya promo khusus kelompok lain, pilih stay.",
 ];
 
-function buildInstruction(idea: Idea): string {
+const REAL_RESULT_RULE =
+  "hasilNyata berisi ide yang pernah benar-benar dijalankan usaha ini: tebakan dulu dan perubahan penjualan aslinya. Ini bukti terkuat. Kalau idenya serupa, koreksi tebakanmu ke arah hasil asli itu. Kalau beda jauh, abaikan.";
+
+function buildInstruction(idea: Idea, hasRealResults: boolean): string {
   const rules = idea.type === "price_change" ? PRICE_RULES : OTHER_RULES;
-  return [...COMMON_RULES, ...rules].join("\n");
+  return [
+    ...COMMON_RULES,
+    ...rules,
+    ...(hasRealResults ? [REAL_RESULT_RULE] : []),
+  ].join("\n");
 }
 
 /** Harga dalam rupiah yang ditulis di teks, misal 25rb, 27.500, atau 1,5jt. */
@@ -187,11 +195,29 @@ function getVerdict(risk: number, idea: Idea): IdeaTest["verdict"] {
     : "revise";
 }
 
+/** Hasil Uji Nyata yang cukup kuat untuk mengoreksi tebakan berikutnya. */
+function getConclusiveResults(pastTests: IdeaTest[]) {
+  const toPercent = (change: number) => `${Math.round(change * 100)}%`;
+  return pastTests
+    .flatMap(({ idea, realResult }) => {
+      if (!realResult || realResult.salesChange === null) return [];
+      if (realResult.outcome === "unclear") return [];
+      return {
+        ide: redactNumbers(idea.description),
+        perubahanHarga: describePriceChange(idea),
+        tebakanPenjualan: toPercent(realResult.predictedChange),
+        penjualanAsli: toPercent(realResult.salesChange),
+      };
+    })
+    .slice(0, MAX_REAL_RESULTS);
+}
+
 export async function testIdea(
   idea: Idea,
   personaSet: PersonaSet,
   reviews: Array<Pick<Review, "text" | "menus">>,
-  generateJson: GenerateJson
+  generateJson: GenerateJson,
+  pastTests: IdeaTest[] = []
 ): Promise<
   Pick<
     IdeaTest,
@@ -202,6 +228,7 @@ export async function testIdea(
     | "suggestion"
     | "confidenceLevel"
     | "warnings"
+    | "realResultsUsed"
   >
 > {
   let quoteCount = 0;
@@ -215,6 +242,7 @@ export async function testIdea(
     .slice(0, MAX_PRICE_REVIEWS)
     .map((review) => review.text);
 
+  const realResults = getConclusiveResults(pastTests);
   const data = {
     ide: {
       ...idea,
@@ -233,13 +261,14 @@ export async function testIdea(
     })),
     permintaanPembeli: personaSet.wishes.map((wish) => wish.text),
     ulasanHarga: priceReviews,
+    ...(realResults.length > 0 ? { hasilNyata: realResults } : {}),
   };
 
   const answer = aiResponseSchema.safeParse(
     await generateFromData(
       generateJson,
       {
-        systemInstruction: buildInstruction(idea),
+        systemInstruction: buildInstruction(idea, realResults.length > 0),
         parts: [{ text: `Tebak reaksi tiap kelompok.\n<data>\n${JSON.stringify(data)}\n</data>` }],
         schema: RESPONSE_SCHEMA,
         task: "think",
@@ -295,5 +324,6 @@ export async function testIdea(
     suggestion: redactNumbers(answer.data.suggestion),
     confidenceLevel: personaSet.confidenceLevel,
     warnings: priceWarning ? [priceWarning] : [],
+    realResultsUsed: realResults.length,
   };
 }

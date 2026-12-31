@@ -172,7 +172,31 @@ export interface IdeaTest {
   suggestion: string;
   confidenceLevel: Level;
   warnings: string[];
+  realResultsUsed: number; // hasil Uji Nyata yang dipakai mengoreksi tebakan
   promos?: Partial<Record<PromoChannel, PromoSet>>;
+  realResult?: RealResult;
+  createdAt: string;
+}
+
+export interface SalesPeriod {
+  from: string;
+  to: string;
+  salesCount: number;
+  revenue: number;
+}
+
+export interface RealResult {
+  startDate: string;
+  outcome: "as_predicted" | "better" | "worse" | "unclear" | "not_enough_data";
+  scope: "menu" | "all";
+  before: SalesPeriod;
+  after: SalesPeriod;
+  predictedChange: number;
+  salesChange: number | null;
+  salesChangeRange: { low: number; high: number } | null; // rentang wajar
+  summary: string;
+  nextCheckDate: string | null;
+  warnings: string[];
   createdAt: string;
 }
 
