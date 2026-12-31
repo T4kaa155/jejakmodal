@@ -351,6 +351,7 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
 ```
 - `type`: `"price_change"`, `"new_menu"`, atau `"promo"`. `menuName` opsional.
 - `currentPrice` dan `newPrice` wajib untuk `price_change`. Untuk `promo` opsional tapi harus berpasangan. Untuk `new_menu` cukup `newPrice`.
+- `forceNew` opsional, default `false`. Isi `true` untuk tombol "Uji ulang".
 
 **Response `200`:**
 ```json
@@ -358,6 +359,7 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
   "testId": "k3Jd8sLq0aZx",
   "idea": { "type": "price_change", "description": "Naikin harga nasi kotak ayam", "menuName": "Nasi kotak ayam", "currentPrice": 12000, "newPrice": 14000 },
   "verdict": "revise",
+  "isBorderline": false,
   "riskShare": 0.45,
   "summary": "Anak kos kemungkinan pindah, pekerja kantoran nggak masalah.",
   "reactions": [
@@ -380,9 +382,12 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
   "confidenceLevel": "low",
   "warnings": [],
   "realResultsUsed": 0,
-  "createdAt": "2026-12-31T12:00:00.000Z"
+  "createdAt": "2026-12-31T12:00:00.000Z",
+  "isReused": false
 }
 ```
+- **Ide yang sama memakai hasil tersimpan**, tanpa bertanya lagi ke AI (`isReused: true`, `testId` dan `createdAt` tetap yang lama). Ini berlaku kalau jenis, tulisan, menu, dan harganya sama, besar kecil huruf tidak berpengaruh. Hasil lama tidak dipakai kalau persona dibuat ulang, ada hasil `/compareRealSales` yang lebih baru, atau `forceNew` bernilai `true`. `finance` selalu dihitung ulang. Hasil lama bisa membawa kolom `promos` kalau promonya sudah dibuat.
+- `isBorderline` bernilai `true` kalau keputusannya bisa berubah saat satu kelompok yang ragu ternyata tetap beli atau malah pindah. Nama kelompoknya ditulis di `warnings`. Tampilkan sebagai "belum pasti". Hasil yang tidak ditandai tetap bisa berubah kalau diuji ulang, karena AI bisa menjawab beda.
 - Contoh di atas cuma menampilkan satu reaksi. Aslinya ada satu untuk tiap persona.
 - `reaction`: `"stay"` (hampir semua tetap beli), `"unsure"` (sebagian berkurang atau datanya kurang), atau `"leave"` (kebanyakan pindah).
 - Untuk harga naik, server memberi reaksi minimal sesuai `priceSensitivity` persona: `"high"` minimal ragu mulai naik 25% dan pindah mulai 50%, `"medium"` 40% dan 75%, `"low"` 60% dan 100%. Angka ini **asumsi kami**, bukan hasil data. Kalau aturan ini mengubah tebakan AI, `isAdjusted` bernilai `true`.

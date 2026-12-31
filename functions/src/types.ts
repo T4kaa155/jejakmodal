@@ -166,6 +166,7 @@ export interface IdeaTest {
   idea: Idea;
   verdict: "go" | "revise" | "stop";
   riskShare: number; // porsi yang pindah + setengah porsi yang ragu
+  isBorderline: boolean; // kelompok yang ragu bisa mengubah keputusan
   summary: string;
   reactions: Reaction[];
   finance: IdeaFinance;

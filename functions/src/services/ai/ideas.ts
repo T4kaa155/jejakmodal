@@ -49,7 +49,7 @@ const RESPONSE_SCHEMA = {
       },
     },
     summary: { type: "string", description: "Satu kalimat soal reaksi tiap kelompok" },
-    suggestion: { type: "string", description: "Satu saran konkret supaya lebih banyak yang tetap beli" },
+    suggestion: { type: "string", description: "Satu saran konkret untuk kelompok yang pindah, atau yang ragu kalau tidak ada yang pindah, supaya mereka tetap beli" },
   },
   required: ["reactions", "summary", "suggestion"],
 };
@@ -182,23 +182,77 @@ function getRiskShare(reactions: Reaction[]): number {
  * turun kalau pembelinya tidak bertambah, dan itu tidak bisa dilihat dari ulasan.
  */
 function getVerdict(risk: number, idea: Idea): IdeaTest["verdict"] {
-  const isWithin = (limit: number) => risk <= limit;
-  if (!isWithin(STOP_LIMIT)) return "stop";
+  if (risk > STOP_LIMIT) return "stop";
 
   const { currentPrice, newPrice } = idea;
   if (currentPrice === undefined || newPrice === undefined) {
-    return isWithin(GO_LIMIT) ? "go" : "revise";
+    return risk <= GO_LIMIT ? "go" : "revise";
   }
   const { maxCustomerLoss } = calculateIdeaFinance(null, currentPrice, newPrice);
-  return maxCustomerLoss !== null && isWithin(Math.min(GO_LIMIT, maxCustomerLoss))
+  return maxCustomerLoss !== null && risk <= Math.min(GO_LIMIT, maxCustomerLoss)
     ? "go"
     : "revise";
+}
+
+/** Kelompok ragu yang mengubah keputusan kalau ternyata tetap beli atau malah pindah. */
+function findDecidingGroups(
+  idea: Idea,
+  personas: PersonaSet["personas"],
+  reactions: Reaction[]
+): string[] {
+  const verdict = getVerdict(getRiskShare(reactions), idea);
+  const sensitivities = new Map(personas.map((p) => [p.id, p.priceSensitivity]));
+
+  return reactions
+    .filter(({ personaId, reaction }) => {
+      if (reaction !== "unsure") return false;
+      const minimum = getMinimumReaction(idea, sensitivities.get(personaId) ?? "low");
+      const outcomes: Array<Reaction["reaction"]> =
+        minimum === "stay" ? ["stay", "leave"] : ["leave"];
+      return outcomes.some((outcome) => {
+        const changed = reactions.map((r) =>
+          r.personaId === personaId ? { ...r, reaction: outcome } : r
+        );
+        return getVerdict(getRiskShare(changed), idea) !== verdict;
+      });
+    })
+    .map(({ name }) => name);
+}
+
+/**
+ * Hasil lama untuk ide yang sama, supaya jawabannya konsisten dan hemat kuota.
+ * Tidak dipakai kalau persona dibuat ulang atau ada hasil Uji Nyata yang lebih baru.
+ */
+export function findReusableTest(
+  idea: Idea,
+  savedTests: IdeaTest[],
+  personasCreatedAt: string
+): IdeaTest | undefined {
+  const toKey = (value: Idea) =>
+    JSON.stringify([
+      value.type,
+      squash(value.description),
+      squash(value.menuName ?? ""),
+      value.currentPrice ?? null,
+      value.newPrice ?? null,
+    ]);
+  const dataChangedAt = [
+    personasCreatedAt,
+    ...savedTests.flatMap((test) => test.realResult?.createdAt ?? []),
+  ].reduce((latest, time) => (time > latest ? time : latest));
+
+  return savedTests
+    .filter((test) => test.createdAt > dataChangedAt && toKey(test.idea) === toKey(idea))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 
 /** Hasil Uji Nyata yang cukup kuat untuk mengoreksi tebakan berikutnya. */
 function getConclusiveResults(pastTests: IdeaTest[]) {
   const toPercent = (change: number) => `${Math.round(change * 100)}%`;
-  return pastTests
+  return [...pastTests]
+    .sort((a, b) =>
+      (b.realResult?.createdAt ?? "").localeCompare(a.realResult?.createdAt ?? "")
+    )
     .flatMap(({ idea, realResult }) => {
       if (!realResult || realResult.salesChange === null) return [];
       if (realResult.outcome === "unclear") return [];
@@ -222,6 +276,7 @@ export async function testIdea(
   Pick<
     IdeaTest,
     | "verdict"
+    | "isBorderline"
     | "riskShare"
     | "summary"
     | "reactions"
@@ -312,10 +367,18 @@ export async function testIdea(
   });
 
   const riskShare = getRiskShare(reactions);
+  const decidingGroups = findDecidingGroups(idea, personaSet.personas, reactions);
   const priceWarning = checkCurrentPrice(idea, reviews);
+  const warnings = priceWarning ? [priceWarning] : [];
+  if (decidingGroups.length > 0) {
+    warnings.push(
+      `Keputusannya belum pasti, karena bergantung pada kelompok yang masih ragu: ${decidingGroups.map((name) => `"${name}"`).join(", ")}. Coba ke sedikit pembeli dulu.`
+    );
+  }
 
   return {
     verdict: getVerdict(riskShare, idea),
+    isBorderline: decidingGroups.length > 0,
     riskShare,
     summary: reactions.some((r) => r.isAdjusted)
       ? summarizeReactions(idea, reactions)
@@ -323,7 +386,7 @@ export async function testIdea(
     reactions,
     suggestion: redactNumbers(answer.data.suggestion),
     confidenceLevel: personaSet.confidenceLevel,
-    warnings: priceWarning ? [priceWarning] : [],
+    warnings,
     realResultsUsed: realResults.length,
   };
 }

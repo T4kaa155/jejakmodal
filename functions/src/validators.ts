@@ -183,6 +183,7 @@ export const testIdeaSchema = z
     menuName: z.string().trim().min(1).max(100).optional(),
     currentPrice: priceSchema.optional(),
     newPrice: priceSchema.optional(),
+    forceNew: z.boolean().default(false),
   })
   .refine(
     (data) => data.type !== "price_change" || data.newPrice !== undefined,

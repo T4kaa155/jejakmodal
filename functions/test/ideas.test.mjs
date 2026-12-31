@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { findPrices, testIdea } = require("../lib/services/ai/ideas.js");
+const { findPrices, findReusableTest, testIdea } = require("../lib/services/ai/ideas.js");
 const { calculateIdeaFinance } = require("../lib/services/finance.js");
 const { testIdeaSchema } = require("../lib/validators.js");
 
@@ -59,6 +59,38 @@ test("kenaikan besar punya reaksi minimal sesuai kepekaan harga", async () => {
   const kecil = await hasil(14000);
   assert.equal(kecil.summary, "ringkas");
   assert.deepEqual([kecil.riskShare, kecil.reactions[0].isAdjusted], [0, false]);
+});
+
+test("hasil diberi tanda kalau kelompok yang ragu bisa mengubah keputusan", async () => {
+  const promo = { type: "promo", description: "Beli 5 gratis 1" };
+  const cek = async (idea, shares, ...reactions) => {
+    const hasil = await uji(set(...shares), reactions.map((r, i) => reaksi(`per_${i + 1}`, r)), idea);
+    return [hasil.verdict, hasil.isBorderline, hasil.warnings.join()];
+  };
+  const [verdict, tipis, kalimat] = await cek(harga, [0.38, 0.31, 0.31], "leave", "stay", "unsure");
+  assert.deepEqual([verdict, tipis], ["stop", true], "0,535 jadi 0,38 kalau kelompok 3 tetap beli");
+  assert.match(kalimat, /"Kelompok 3"/);
+  assert.doesNotMatch(kalimat, /Kelompok [12]/);
+  assert.deepEqual((await cek(promo, [0.38, 0.62], "unsure", "stay")).slice(0, 2), ["go", true], "jadi revise kalau pindah");
+  assert.deepEqual(await cek(promo, [0.1, 0.9], "unsure", "stay"), ["go", false, ""], "terlalu kecil untuk mengubah");
+  assert.deepEqual(await cek(promo, [0.38, 0.62], "leave", "stay"), ["revise", false, ""], "tidak ada yang ragu");
+  assert.deepEqual(await cek(promo, [0.7, 0.3], "leave", "unsure"), ["stop", false, ""]);
+  const naik25 = { ...harga, newPrice: 15000 };
+  assert.deepEqual((await cek(naik25, [0.35, 0.65], "stay", "leave")).slice(0, 2), ["stop", false], "aturan server minimal ragu, jadi tidak bisa tetap beli");
+});
+
+test("ide yang sama memakai hasil tersimpan selama datanya belum berubah", () => {
+  const dibuat = (createdAt, over = {}) => ({ testId: createdAt, idea: harga, createdAt, ...over });
+  const cari = (idea, tests, personaAt = "2026-12-01") => findReusableTest(idea, tests, personaAt)?.testId;
+  const lama = dibuat("2026-12-02");
+  assert.equal(cari({ ...harga, description: " naikin HARGA nasi  kotak " }, [lama]), "2026-12-02");
+  assert.equal(cari(harga, [dibuat("2026-12-05"), lama]), "2026-12-05", "yang terbaru");
+  for (const beda of [{ newPrice: 15000 }, { description: "Lain" }, { menuName: undefined }, { type: "promo" }]) {
+    assert.equal(cari({ ...harga, ...beda }, [lama]), undefined, JSON.stringify(beda));
+  }
+  assert.equal(cari(harga, [lama], "2026-12-03"), undefined, "persona sudah dibuat ulang");
+  const nyata = dibuat("2026-11-30", { idea: { type: "promo", description: "x" }, realResult: { createdAt: "2026-12-04" } });
+  assert.equal(cari(harga, [lama, nyata]), undefined, "ada hasil Uji Nyata baru");
 });
 
 test("hasil Uji Nyata yang jelas ikut dipakai AI untuk mengoreksi tebakan", async () => {

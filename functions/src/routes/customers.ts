@@ -4,7 +4,7 @@ import { ApiError } from "../errors";
 import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { generateJson } from "../services/ai/gemini";
-import { testIdea } from "../services/ai/ideas";
+import { findReusableTest, testIdea } from "../services/ai/ideas";
 import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
@@ -98,17 +98,13 @@ router.post(
   requireAuth,
   handle(async (req, res) => {
     const uid = String(res.locals.uid);
-    const idea = validateInput(testIdeaSchema, req.body ?? {});
+    const { forceNew, ...idea } = validateInput(testIdeaSchema, req.body ?? {});
 
     const userRef = getUserRef(uid);
-    const [personaSnap, reviews, pastSnap] = await Promise.all([
+    const [personaSnap, reviews, testsSnap] = await Promise.all([
       userRef.collection("personas").doc("latest").get(),
       getLatestReviews(uid),
-      userRef
-        .collection("idea_tests")
-        .orderBy("realResult.createdAt", "desc")
-        .limit(10)
-        .get(),
+      userRef.collection("idea_tests").get(),
     ]);
     if (!personaSnap.exists) {
       throw new ApiError(
@@ -118,30 +114,36 @@ router.post(
       );
     }
 
-    const [reaction, averageNetProfit] = await Promise.all([
-      testIdea(
-        idea,
-        personaSnap.data() as PersonaSet,
-        reviews,
-        generateJson,
-        pastSnap.docs.map((doc) => doc.data() as IdeaTest)
-      ),
-      getRecentNetProfit(uid),
-    ]);
+    const personaSet = personaSnap.data() as PersonaSet;
+    const savedTests = testsSnap.docs.map((doc) => doc.data() as IdeaTest);
+    const reusable = findReusableTest(idea, savedTests, personaSet.createdAt);
+    const finance = calculateIdeaFinance(
+      await getRecentNetProfit(uid),
+      idea.currentPrice,
+      idea.newPrice
+    );
+    if (reusable && !forceNew) {
+      res.json({ ...reusable, finance, isReused: true });
+      return;
+    }
+
+    const reaction = await testIdea(
+      idea,
+      personaSet,
+      reviews,
+      generateJson,
+      savedTests
+    );
     const testRef = userRef.collection("idea_tests").doc();
     const result: IdeaTest = {
       testId: testRef.id,
       idea,
       ...reaction,
-      finance: calculateIdeaFinance(
-        averageNetProfit,
-        idea.currentPrice,
-        idea.newPrice
-      ),
+      finance,
       createdAt: new Date().toISOString(),
     };
     await testRef.set(result);
-    res.json(result);
+    res.json({ ...result, isReused: false });
   })
 );
 

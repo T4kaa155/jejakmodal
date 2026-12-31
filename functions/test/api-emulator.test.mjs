@@ -117,7 +117,7 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     const tested = await api("/testIdea", harga);
     assert.deepEqual([tested.status, tested.json.verdict, tested.json.finance.averageNetProfit], [200, "stop", null]);
     const savedTest = await db.collection("users").doc(uid).collection("idea_tests").doc(tested.json.testId).get();
-    assert.deepEqual(savedTest.data(), tested.json);
+    assert.deepEqual({ ...savedTest.data(), isReused: false }, tested.json);
     answer = { ...answer, reactions: [react("per_1", "stay"), react("per_2", "stay")] };
     const promo = await api("/testIdea", { type: "promo", description: "Beli 5 gratis 1" });
     assert.equal(promo.status, 200, "ide tanpa harga tetap bisa disimpan");
@@ -140,6 +140,15 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     answer = { summary: "s", suggestion: "s", reactions: [react("per_1", "stay"), react("per_2", "stay")] };
     const lagi = await api("/testIdea", { type: "promo", description: "Beli 10 gratis 2" });
     assert.equal(lagi.json.realResultsUsed, 1);
+    answer = { rusak: true };
+    const sama = await api("/testIdea", { type: "promo", description: "beli 10 gratis 2" });
+    assert.deepEqual([sama.status, sama.json.testId, sama.json.isReused, lagi.json.isReused], [200, lagi.json.testId, true, false]);
+    await api("/addTransactions", { transactions: [tx({ date: hari(40), amount: 900000, sourceType: "manual" })] });
+    const segar = await api("/testIdea", { type: "promo", description: "beli 10 gratis 2" });
+    assert.equal(segar.json.isReused, true);
+    assert.notEqual(segar.json.finance.averageNetProfit, lagi.json.finance.averageNetProfit, "laba dihitung ulang");
+    const baru = await api("/testIdea", { type: "promo", description: "beli 10 gratis 2", forceNew: true });
+    assert.equal(baru.status, 503, "forceNew bertanya lagi ke AI");
 
     answer = { personas: [persona("A", ["r1", "r2"]), persona("B", ["r3"])], wishes: [] };
     await api("/buildPersonas");
