@@ -229,7 +229,7 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 
 ### Aturan Penting untuk Hasil AI
 1. **Confidence di bawah `0.85`:** kirim dengan **`status: "draft"`** agar tidak langsung masuk omzet sebelum dicek user. Backend otomatis memberi tanda `needsReview: true`.
-2. **Deteksi Duplikat Otomatis:** Backend mengecek transaksi dari **`sourceType` berbeda** dengan selisih tanggal maksimal 1 hari dan selisih nominal maksimal 1%. Jika terindikasi ganda, otomatis ditahan sebagai `status: "draft"`, `isDuplicate: true`, dan `needsReview: true`.
+2. **Deteksi Duplikat Otomatis:** Backend mengecek transaksi dari **`sourceType` berbeda** dengan selisih tanggal maksimal 1 hari dan selisih nominal maksimal 1%, juga nota, chat, atau mutasi yang dikirim ulang (lihat pembaruan 31 Des di bawah). Jika terindikasi ganda, otomatis ditahan sebagai `status: "draft"`, `isDuplicate: true`, dan `needsReview: true`.
 3. **Skor & Kalkulasi:** AI **tidak perlu** menghitung omzet, laba, skor kesiapan modal, atau cicilan KUR — semuanya dihitung deterministik oleh backend.
 
 ## Pembaruan Final (Freeze MVP — 30 Des 2026)
@@ -238,6 +238,16 @@ Output ekstraksi Gemini (nota, chat WA, mutasi QRIS) dikirim lewat **`POST /addT
 - **`GET /getDashboardSummary`**: response kini menyertakan `scoreHistory` (array snapshot bulanan `readiness_scores/{YYYY-MM}`, urut lama ke baru, maks 12 bulan) untuk grafik progres skor.
 - **`POST /simulateKur`**: menerima flag opsional `saveAsTarget: true` untuk menyimpan plafon & tenor ke profil user sekaligus mengembalikan `latestScore` terbaru (`loanTarget` berisi `{ targetPlafond, targetTenorMonths, source }` atau `null` jika belum diisi).
 - **`POST /deleteAccountData`** *(Endpoint ke-8)*: menghapus seluruh data user di Firestore (`profile`, `transactions`, `monthly_summaries`, `readiness_scores`). Kirim `{ "deleteAuthUser": true }` jika ingin sekaligus menghapus akun Firebase Auth.
+
+## Pembaruan Perhitungan (31 Des 2026)
+Bentuk request dan response tetap sama, kecuali satu kolom baru `duplicateOf`.
+- **Skor dan simulasi KUR** memakai maksimal 6 bulan yang **sudah selesai**. Bulan berjalan tidak ikut nilai stabilitas, tren, dan kemampuan bayar, tapi tetap ikut `digitalTrail`. Kalau baru ada data bulan berjalan, bulan itu yang dipakai. Bulan kosong di antara dua bulan yang ada datanya dihitung nol.
+- **`latestScore`** dihitung ulang saat `/getDashboardSummary` pertama kali dibuka di bulan baru. Jadi ambil skor dari endpoint ini, jangan langsung dari Firestore.
+- **Duplikat** kini juga mengecek nota, chat WA, dan mutasi yang dikirim ulang: file sama (`sourceId` sama), atau `sourceType`, tanggal, tipe, dan nominalnya sama dengan yang sudah tersimpan. Satu transaksi hanya bisa jadi pasangan satu kali per jenis sumber. Input `"manual"` tidak dibandingkan dengan sesama `"manual"`.
+- **`duplicateOf`** (opsional) di transaksi yang ditahan berisi ID transaksi yang diduga sama, supaya user bisa membandingkan. Hilang setelah dikonfirmasi.
+- **Tanggal** transaksi dan `startedAt` harus benar-benar ada dan tidak boleh di masa depan (WIB). Kalau tidak, dibalas `400`, dan untuk `/addTransactions` seluruh kiriman ditolak.
+- **Satu versi API:** `index.ts` kini memakai kode yang sama dengan `app.ts`. Fungsi callable lama sudah tidak ada.
+- **Tes:** `npm test` tanpa emulator, atau `npm run test:emulator` dengan emulator Firebase.
 
 ## Fitur AI: Baca Transaksi (31 Des 2026)
 

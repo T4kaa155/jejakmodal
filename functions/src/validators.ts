@@ -1,14 +1,25 @@
 import { z } from "zod";
+import { getTodayWib, isRealDate } from "./dates";
 
-const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+const pastDate = (label: string) =>
+  z
+    .string()
+    .refine(isRealDate, `${label} harus tanggal yang benar dengan format YYYY-MM-DD`)
+    .refine(
+      (value) => !isRealDate(value) || value <= getTodayWib(),
+      `${label} tidak boleh di masa depan`
+    );
+
+const transactionIdSchema = z
+  .string()
+  .min(1, "ID transaksi wajib diisi")
+  .regex(/^[A-Za-z0-9_-]*$/, "ID transaksi tidak valid");
 
 export const userProfileSchema = z.object({
   ownerName: z.string().min(2, "Nama pemilik minimal 2 karakter"),
   businessName: z.string().min(2, "Nama usaha minimal 2 karakter"),
   businessCategory: z.string().min(2, "Kategori usaha wajib diisi"),
-  startedAt: z
-    .string()
-    .regex(dateRegex, "Format tanggal mulai usaha harus YYYY-MM-DD"),
+  startedAt: pastDate("Tanggal mulai usaha"),
   hasSeparateAccount: z.boolean(),
   hasBusinessQris: z.boolean(),
   legalDocs: z.object({
@@ -38,9 +49,7 @@ export const userProfileSchema = z.object({
 
 
 export const transactionInputSchema = z.object({
-  date: z
-    .string()
-    .regex(dateRegex, "Format tanggal transaksi harus YYYY-MM-DD"),
+  date: pastDate("Tanggal transaksi"),
   type: z.enum(["income", "expense"]),
   amount: z
     .number()
@@ -64,7 +73,7 @@ export const addTransactionsSchema = z.object({
 
 export const confirmTransactionsSchema = z.object({
   transactionIds: z
-    .array(z.string().min(1))
+    .array(transactionIdSchema)
     .min(1, "Pilih minimal 1 transaksi untuk dikonfirmasi"),
 });
 
@@ -84,11 +93,8 @@ export const simulateKurSchema = z.object({
 
 export const updateTransactionSchema = z
   .object({
-    transactionId: z.string().min(1, "ID transaksi wajib diisi"),
-    date: z
-      .string()
-      .regex(dateRegex, "Format tanggal transaksi harus YYYY-MM-DD")
-      .optional(),
+    transactionId: transactionIdSchema,
+    date: pastDate("Tanggal transaksi").optional(),
     type: z.enum(["income", "expense"]).optional(),
     amount: z
       .number()
@@ -113,7 +119,7 @@ export const updateTransactionSchema = z
   );
 
 export const deleteTransactionSchema = z.object({
-  transactionId: z.string().min(1, "ID transaksi wajib diisi"),
+  transactionId: transactionIdSchema,
 });
 
 export const deleteAccountDataSchema = z.object({

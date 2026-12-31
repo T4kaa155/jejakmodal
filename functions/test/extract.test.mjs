@@ -4,7 +4,8 @@ import { afterEach, beforeEach, test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const { redactChat, redactNumbers } = require("../lib/services/ai/redact.js");
-const { createSourceId, extractTransactions, isRealDate } = require("../lib/services/ai/extract.js");
+const { createSourceId, extractTransactions } = require("../lib/services/ai/extract.js");
+const { isRealDate } = require("../lib/dates.js");
 const { generateJson } = require("../lib/services/ai/gemini.js");
 const { addTransactionsSchema, extractTransactionsSchema } = require("../lib/validators.js");
 

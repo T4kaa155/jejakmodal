@@ -2,7 +2,8 @@ import cors from "cors";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { CollectionReference, getFirestore } from "firebase-admin/firestore";
+import { CollectionReference, FieldValue, getFirestore } from "firebase-admin/firestore";
+import { getCurrentMonthKeyWib, getTodayWib } from "./dates";
 import {
   MonthlySummary,
   ReadinessScore,
@@ -13,6 +14,7 @@ import {
   calculateMonthlySummaries,
   detectDuplicateTransaction,
   getAverageNetProfit,
+  getScoringMonths,
 } from "./services/finance";
 import { simulateKur as runKurSimulation } from "./services/kur";
 import { calculateReadinessScore } from "./services/scoring";
@@ -107,27 +109,6 @@ function validateInput<T>(
     throw new ApiError(400, "INVALID_ARGUMENT", `Data tidak valid: ${messages}`);
   }
   return result.data;
-}
-
-function getTodayWib(): string {
-  // Locale en-CA menghasilkan format YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
-function getCurrentMonthKeyWib(): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
-  const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  return `${year}-${month}`;
 }
 
 async function deleteCollectionDocs(
@@ -385,7 +366,11 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
         createdAt: nowIso,
       };
 
-      const dupCheck = detectDuplicateTransaction(candidate, existingTxs);
+      const dupCheck = detectDuplicateTransaction(
+        candidate,
+        existingTxs,
+        savedTxs
+      );
       const isDuplicate = dupCheck.isDuplicate;
       const isLowConfidence = confidence < 0.85;
 
@@ -400,6 +385,7 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
       const txToSave: Transaction = {
         ...candidate,
         isDuplicate,
+        ...(dupCheck.matchedTxId ? { duplicateOf: dupCheck.matchedTxId } : {}),
         needsReview,
         status: finalStatus,
       };
@@ -408,7 +394,6 @@ router.post("/addTransactions", requireAuth, async (req: Request, res: Response)
 
       const savedWithId: Transaction = { ...txToSave, id: newDocRef.id };
       savedTxs.push(savedWithId);
-      existingTxs.push(savedWithId);
     }
 
     await batch.commit();
@@ -490,6 +475,7 @@ router.post(
           status: "confirmed",
           needsReview: false,
           isDuplicate: false,
+          duplicateOf: FieldValue.delete(),
         });
         confirmedCount++;
       }
@@ -517,6 +503,18 @@ async function handleGetDashboard(req: Request, res: Response): Promise<void> {
   try {
     const uid = String(res.locals.uid);
     const userRef = db.collection("users").doc(uid);
+
+    // Skor terakhir bisa dihitung di bulan lalu, waktu bulan itu belum selesai.
+    const savedScore = (
+      await userRef.collection("readiness_scores").doc("latest").get()
+    ).data() as ReadinessScore | undefined;
+    if (
+      savedScore &&
+      getCurrentMonthKeyWib(new Date(savedScore.calculatedAt)) !==
+        getCurrentMonthKeyWib()
+    ) {
+      await recalculateUserFinancials(uid);
+    }
 
     const [profileSnap, summariesSnap, scoresSnap, draftSnap] =
       await Promise.all([
@@ -577,14 +575,17 @@ router.post("/simulateKur", requireAuth, async (req: Request, res: Response) => 
     const summariesSnap = await userRef
       .collection("monthly_summaries")
       .orderBy("monthKey", "desc")
-      .limit(6)
+      .limit(7)
       .get();
 
     const summaries: MonthlySummary[] = summariesSnap.docs
       .map((doc) => doc.data() as MonthlySummary)
       .reverse();
 
-    const avgNetProfit = getAverageNetProfit(summaries, 6);
+    const avgNetProfit = getAverageNetProfit(
+      getScoringMonths(summaries, getCurrentMonthKeyWib()),
+      6
+    );
     const result = runKurSimulation(
       targetPlafond,
       tenorMonths,
@@ -642,7 +643,7 @@ router.post("/updateTransaction", requireAuth, async (req: Request, res: Respons
       throw new ApiError(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
     }
 
-    const updates: Record<string, string | number | boolean> = {};
+    const updates: Record<string, string | number | boolean | FieldValue> = {};
     if (changes.date !== undefined) {
       updates.date = changes.date;
       updates.monthKey = changes.date.slice(0, 7);
@@ -657,6 +658,7 @@ router.post("/updateTransaction", requireAuth, async (req: Request, res: Respons
       if (changes.status === "confirmed") {
         updates.needsReview = false;
         updates.isDuplicate = false;
+        updates.duplicateOf = FieldValue.delete();
       }
     }
 

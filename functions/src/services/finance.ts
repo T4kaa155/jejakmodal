@@ -1,3 +1,4 @@
+import { shiftMonthKey } from "../dates";
 import { MonthlySummary, Transaction } from "../types";
 
 
@@ -54,30 +55,110 @@ export function calculateMonthlySummaries(
   return summaries;
 }
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** File yang persis sama diupload ulang. Tanggalnya bisa terbaca beda oleh AI. */
+function isSameFile(newTx: Transaction, tx: Transaction): boolean {
+  return (
+    newTx.sourceType !== "manual" &&
+    newTx.sourceId !== undefined &&
+    newTx.sourceId === tx.sourceId &&
+    newTx.type === tx.type &&
+    newTx.amount === tx.amount
+  );
+}
+
+/** Isi yang sama di file berbeda, misal nota difoto ulang atau chat diekspor ulang. */
+function isResend(newTx: Transaction, tx: Transaction): boolean {
+  return (
+    newTx.sourceType !== "manual" &&
+    newTx.sourceType === tx.sourceType &&
+    newTx.date === tx.date &&
+    newTx.amount === tx.amount
+  );
+}
+
+/** Transaksi yang sama tercatat dari dua sumber, misal chat WA dan mutasi QRIS. */
+function isCrossSourceMatch(newTx: Transaction, tx: Transaction): boolean {
+  if (tx.isDuplicate || tx.sourceType === newTx.sourceType) return false;
+
+  const dayGap = Math.abs(
+    new Date(newTx.date).getTime() - new Date(tx.date).getTime()
+  );
+  if (isNaN(dayGap) || dayGap > ONE_DAY_MS) return false;
+
+  const maxAmount = Math.max(newTx.amount, tx.amount);
+  return Math.abs(newTx.amount - tx.amount) <= maxAmount * 0.01;
+}
+
+/**
+ * savedTxs: yang sudah tersimpan sebelum kiriman ini. sameRequestTxs: yang datang
+ * bersamaan, jadi nominal kembar dari sumber yang sama bukan kiriman ulang.
+ * Tiap transaksi cuma bisa jadi pasangan satu kali per jenis sumber.
+ */
 export function detectDuplicateTransaction(
   newTx: Transaction,
-  existingTxs: Transaction[]
+  savedTxs: Transaction[],
+  sameRequestTxs: Transaction[] = []
 ): { isDuplicate: boolean; matchedTxId?: string } {
-  const newTime = new Date(newTx.date).getTime();
-  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  const allTxs = [...savedTxs, ...sameRequestTxs];
+  const alreadyMatched = new Set(
+    allTxs
+      .filter((tx) => tx.sourceType === newTx.sourceType)
+      .map((tx) => tx.duplicateOf)
+  );
+  const isFree = (tx: Transaction) =>
+    tx.type === newTx.type && !alreadyMatched.has(tx.id ?? "");
 
-  for (const tx of existingTxs) {
-    if (tx.isDuplicate) continue;
-    if (tx.type !== newTx.type) continue;
-    if (tx.sourceType === newTx.sourceType) continue;
-    
-    const existingTime = new Date(tx.date).getTime();
-    if (isNaN(newTime) || isNaN(existingTime)) continue;
-    if (Math.abs(newTime - existingTime) > ONE_DAY_MS) continue;
+  const match =
+    savedTxs.find((tx) => isSameFile(newTx, tx)) ??
+    savedTxs.find((tx) => isFree(tx) && isResend(newTx, tx)) ??
+    allTxs.find((tx) => isFree(tx) && isCrossSourceMatch(newTx, tx));
 
-    const maxAmount = Math.max(newTx.amount, tx.amount);
-    const diff = Math.abs(newTx.amount - tx.amount);
-    if (maxAmount > 0 && diff <= maxAmount * 0.01) {
-      return { isDuplicate: true, matchedTxId: tx.id };
-    }
+  return match
+    ? { isDuplicate: true, matchedTxId: match.id }
+    : { isDuplicate: false };
+}
+
+/**
+ * Bulan yang dipakai menilai omzet dan laba: maksimal 6 bulan kalender yang sudah
+ * selesai. Bulan kosong di antaranya dihitung nol. Bulan berjalan belum lengkap,
+ * jadi cuma dipakai kalau belum ada bulan lain.
+ */
+export function getScoringMonths(
+  summaries: MonthlySummary[],
+  currentMonthKey: string,
+  monthsCount = 6
+): MonthlySummary[] {
+  const byMonth = new Map(summaries.map((s) => [s.monthKey, s]));
+  const keys = [...byMonth.keys()].filter((key) => key <= currentMonthKey).sort();
+  if (keys.length === 0) return [];
+
+  const first = keys[0];
+  if (first === currentMonthKey) return [byMonth.get(first)!];
+
+  const newest = keys[keys.length - 1];
+  const last =
+    newest === currentMonthKey ? shiftMonthKey(currentMonthKey, -1) : newest;
+
+  const months: MonthlySummary[] = [];
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const monthKey = shiftMonthKey(last, -i);
+    if (monthKey < first) continue;
+    months.push(
+      byMonth.get(monthKey) ?? {
+        monthKey,
+        totalIncome: 0,
+        totalExpense: 0,
+        netProfit: 0,
+        digitalIncome: 0,
+        digitalTxRatio: 0,
+        txCount: 0,
+        updatedAt: "",
+      }
+    );
   }
-
-  return { isDuplicate: false };
+  return months;
 }
 
 export function getAverageNetProfit(

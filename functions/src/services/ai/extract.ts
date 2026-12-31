@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { isRealDate } from "../../dates";
 import { SourceType } from "../../types";
 import { transactionInputSchema } from "../../validators";
 import { AiError, GeminiPart, GenerateJson } from "./gemini";
@@ -116,14 +117,6 @@ export function createSourceId(input: ExtractInput): string {
   }
   if (input.text) hash.update("\0").update(input.text.trim());
   return `src_${hash.digest("hex").slice(0, 16)}`;
-}
-
-export function isRealDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return (
-    !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-  );
 }
 
 function squash(value: string): string {

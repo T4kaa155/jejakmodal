@@ -5,7 +5,8 @@ import {
   ScoreBreakdown,
   UserProfile,
 } from "../types";
-import { getAverageNetProfit } from "./finance";
+import { getCurrentMonthKeyWib } from "../dates";
+import { getAverageNetProfit, getScoringMonths } from "./finance";
 import { simulateKur } from "./kur";
 
 const MAX_SCORE = {
@@ -57,6 +58,9 @@ function scoreStability(summaries: MonthlySummary[]): number {
   if (recent.length < 2) {
     return recent.length === 1 ? 8 : 0;
   }
+
+  // Ada bulan tanpa catatan sama sekali, jadi omzetnya belum bisa disebut stabil.
+  if (recent.some((m) => m.txCount === 0)) return 6;
 
   let maxDropRatio = 0;
   for (let i = 1; i < recent.length; i++) {
@@ -172,17 +176,20 @@ function scoreRepayment(
 export function calculateReadinessScore(
   profile: UserProfile,
   summaries: MonthlySummary[],
-  targetInput?: LoanTargetInput
+  targetInput?: LoanTargetInput,
+  currentMonthKey: string = getCurrentMonthKeyWib()
 ): ReadinessScore {
+  const months = getScoringMonths(summaries, currentMonthKey);
   const resolvedTarget = resolveLoanTarget(profile, targetInput);
 
   const breakdown: ScoreBreakdown = {
-    stability: scoreStability(summaries),
-    trend: scoreTrend(summaries),
+    stability: scoreStability(months),
+    trend: scoreTrend(months),
+    // Rasio, jadi bulan berjalan yang belum lengkap tetap adil untuk dihitung.
     digitalTrail: scoreDigitalTrail(summaries),
     separation: scoreSeparation(profile),
     legality: scoreLegality(profile, resolvedTarget?.targetPlafond ?? null),
-    repayment: scoreRepayment(summaries, resolvedTarget),
+    repayment: scoreRepayment(months, resolvedTarget),
   };
 
   const totalScore =

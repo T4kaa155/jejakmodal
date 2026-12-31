@@ -39,6 +39,7 @@ export interface Transaction {
   confidence: number;          
   needsReview: boolean;        
   isDuplicate: boolean;        
+  duplicateOf?: string; // ID transaksi yang diduga sama
   status: TransactionStatus;  
   createdAt: string;
 }
