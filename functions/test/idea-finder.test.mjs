@@ -68,6 +68,7 @@ test("promo yang tidak jelas dan ide yang menjanjikan jaminan dibuang", async ()
   const hasil = await cari([
     ide({ description: "Berikan diskon khusus untuk pembanding harga" }),
     ide({ description: "Paket rapat dengan jaminan tepat waktu" }),
+    ide({ description: "Diskon khusus untuk cucian 10 kg" }),
     ide({ description: "Diskon 10% tiap Jumat" }),
     ide({ description: "Gratis es teh untuk pembelian paket" }),
   ]);
@@ -120,6 +121,21 @@ test("ide yang cuma mirip pembeli atau menu dasarnya tetap dianggap baru", async
     [menu("Sambal dipisah untuk anak-anak", "Nasi kotak anak"), menu("Nasi kotak tanpa sambal atau dengan sambal dipisah", "Nasi kotak")],
     [promo("Diskon 10% untuk pelajar"), promo("Diskon 5rb khusus pelajar")],
   ]) assert.equal(await cek(lama, baru), 0, baru.description);
+});
+
+test("kata dasar menu diambil dari menu usahanya sendiri, bukan cuma nasi kotak", async () => {
+  const menu = (menuName, description = `Tambah ${menuName}`) => ({ type: "new_menu", description, menuName });
+  const kopi = ["Kopi susu", "Kopi hitam", "Es kopi susu", "Roti bakar"];
+  const laundry = ["Cuci kiloan", "Cuci sepatu", "Cuci selimut"];
+  const cek = async (menus, lama, baru) => {
+    const ulasan = menus.map((name) => ({ text: "enak", menus: [name] }));
+    return (await suggestIdeas(personaSet, ulasan, [{ idea: lama }], async () => ({ ideas: [ide(baru)] }))).length;
+  };
+  assert.equal(await cek(kopi, menu("Kopi susu gula aren"), menu("Kopi susu pandan")), 1);
+  assert.equal(await cek(laundry, menu("Cuci sepatu"), menu("Cuci karpet")), 1);
+  assert.equal(await cek(laundry, menu("Cuci boneka", "Layanan cuci boneka"), menu("Cuci sepatu putih", "Layanan cuci sepatu putih")), 1);
+  assert.equal(await cek(kopi, menu("Kopi susu gula aren"), menu("Es kopi gula aren", "Kopi dengan gula aren asli")), 0);
+  assert.equal(await cek(["Bakso urat"], menu("Bakso urat keju"), menu("Bakso urat mercon")), 1, "satu menu saja");
 });
 
 test("semua idenya sudah pernah diusulkan: hasilnya kosong, bukan dipaksakan", async () => {
