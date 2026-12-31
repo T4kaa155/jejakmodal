@@ -8,7 +8,10 @@ if (!rawBaseUrl || !webApiKey) {
 }
 
 const BASE_URL = rawBaseUrl.replace(/\/+$/, "");
-const AUTH_URL = "https://identitytoolkit.googleapis.com/v1";
+const AUTH_EMULATOR = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const AUTH_URL = AUTH_EMULATOR
+  ? `http://${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1`
+  : "https://identitytoolkit.googleapis.com/v1";
 
 let passed = 0;
 let failed = 0;
