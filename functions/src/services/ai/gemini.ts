@@ -219,3 +219,19 @@ export const generateJson: GenerateJson = async (request) => {
     start(mainModel, true);
   });
 };
+
+/** Untuk permintaan tanpa file: pesan "foto ulang" tidak cocok di sini. */
+export async function generateFromData(
+  generateJson: GenerateJson,
+  request: GeminiRequest,
+  failMessage: string
+): Promise<unknown> {
+  try {
+    return await generateJson(request);
+  } catch (err) {
+    if (err instanceof AiError && err.code === "UNREADABLE_INPUT") {
+      throw new AiError("UNAVAILABLE", failMessage);
+    }
+    throw err;
+  }
+}

@@ -172,5 +172,22 @@ export interface IdeaTest {
   suggestion: string;
   confidenceLevel: Level;
   warnings: string[];
+  promos?: Partial<Record<PromoChannel, PromoSet>>;
+  createdAt: string;
+}
+
+export type PromoChannel = "whatsapp" | "instagram";
+
+export interface Promo {
+  personaId: string;
+  name: string;
+  caption: string;
+  reason: string;
+  needsCheck: string[]; // angka atau janji di caption yang tidak ada di ide
+}
+
+export interface PromoSet {
+  promos: Promo[];
+  warnings: string[];
   createdAt: string;
 }

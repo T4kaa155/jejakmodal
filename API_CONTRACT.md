@@ -391,3 +391,34 @@ Menguji satu ide ke semua persona. Butuh persona dari `/buildPersonas`. Kalau be
 - `averageNetProfit` bernilai `null` kalau belum ada transaksi. `maxCustomerLoss` cuma ada untuk kenaikan harga, dan `note` bernilai `null` kalau tidak ada dua harga untuk dibandingkan. Hitungannya dari omzet, belum termasuk modal bahan.
 - Layar hasil wajib menulis bahwa ini **perkiraan arah, bukan angka pasti**.
 - Riwayatnya tersimpan di `users/{uid}/idea_tests`, boleh dibaca langsung dari Firestore, dan ikut terhapus oleh `/deleteAccountData`. `firestore.rules` perlu di-deploy ulang.
+
+## Fitur AI: Pembuat Promo (31 Des 2026)
+
+### `POST /createPromo` *(Endpoint ke-13)*
+Menulis satu caption untuk tiap persona dari ide yang sudah diuji di Ruang Uji.
+
+**Body:** `testId` dari `/testIdea`, dan `channel` (`"whatsapp"` atau `"instagram"`, default `"whatsapp"`).
+
+**Response `200`:**
+```json
+{
+  "testId": "k3Jd8sLq0aZx",
+  "channel": "whatsapp",
+  "promos": [
+    {
+      "personaId": "per_1",
+      "name": "Anak kos hemat",
+      "caption": "Lagi rame-rame di kos? Beli 5 nasi kotak di Dapur Rina, gratis 1!",
+      "reason": "Kelompok ini suka patungan dan porsi banyak.",
+      "needsCheck": []
+    }
+  ],
+  "warnings": [],
+  "createdAt": "2026-12-31T12:00:00.000Z"
+}
+```
+- Kelompok yang reaksinya `"leave"` tidak dibuatkan caption.
+- `needsCheck` berisi angka atau janji di caption yang tidak ada di ide, misal `["20%", "ongkir"]`. Tandai caption itu dan minta user mengeceknya sebelum disalin. Pengecekan janjinya cuma untuk kata yang umum, seperti gratis, diskon, halal, dijamin, dan tepat waktu. Janji yang ditulis dengan kata lain bisa lolos, jadi user tetap perlu membaca captionnya.
+- Hasilnya tersimpan di dokumen ide yang sama (`users/{uid}/idea_tests/{testId}`, kolom `promos.whatsapp` atau `promos.instagram`) dan menimpa versi sebelumnya. Aplikasi ini tidak mengirim promonya, user yang menyalin sendiri.
+- Nama usaha tidak dikirim ke Gemini. Server yang memasangnya ke caption.
+- **Error:** `404 NOT_FOUND` kalau `testId` tidak ada. `400 FAILED_PRECONDITION` kalau hasil idenya `"stop"`, atau persona sudah dibuat ulang sejak ide diuji.

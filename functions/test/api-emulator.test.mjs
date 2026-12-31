@@ -118,8 +118,23 @@ test("ulasan masuk sekali saja, lalu jadi persona, lalu ikut terhapus", opts, as
     assert.deepEqual([tested.status, tested.json.verdict, tested.json.finance.averageNetProfit], [200, "stop", null]);
     const savedTest = await db.collection("users").doc(uid).collection("idea_tests").doc(tested.json.testId).get();
     assert.deepEqual(savedTest.data(), tested.json);
+    answer = { ...answer, reactions: [react("per_1", "stay"), react("per_2", "stay")] };
     const promo = await api("/testIdea", { type: "promo", description: "Beli 5 gratis 1" });
     assert.equal(promo.status, 200, "ide tanpa harga tetap bisa disimpan");
+
+    answer = { promos: [{ personaId: "per_1", caption: "Beli 5 gratis 1 di [NAMA USAHA]", reason: "r" }, { personaId: "per_2", caption: "Yuk", reason: "r" }] };
+    assert.equal((await api("/createPromo", { testId: tested.json.testId })).json.error.status, "FAILED_PRECONDITION", "ide yang hasilnya stop");
+    assert.equal((await api("/createPromo", { testId: "takada" })).status, 404);
+    const dibuat = await api("/createPromo", { testId: promo.json.testId, channel: "instagram" });
+    assert.equal(dibuat.status, 200);
+    const { testId, channel, ...isi } = dibuat.json;
+    const tersimpan = await db.collection("users").doc(uid).collection("idea_tests").doc(testId).get();
+    assert.deepEqual(tersimpan.data().promos, { [channel]: isi });
+
+    answer = { personas: [persona("A", ["r1", "r2"]), persona("B", ["r3"])], wishes: [] };
+    await api("/buildPersonas");
+    const basi = await api("/createPromo", { testId });
+    assert.match(basi.json.error.message, /diperbarui/);
 
     const deleted = await api("/deleteAccountData");
     const { reviews: nReviews, personas: nPersonas, ideaTests } = deleted.json.deleted;

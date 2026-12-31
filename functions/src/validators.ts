@@ -199,3 +199,10 @@ export const testIdeaSchema = z
       data.newPrice === undefined || data.currentPrice !== data.newPrice,
     "Harga baru harus beda dari harga lama."
   );
+
+export const createPromoSchema = z.object({
+  testId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/, "testId tidak valid"),
+  channel: z.enum(["whatsapp", "instagram"]).default("whatsapp"),
+});

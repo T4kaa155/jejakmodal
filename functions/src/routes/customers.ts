@@ -5,12 +5,18 @@ import { db, getUserRef } from "../firebase";
 import { handle, requireAuth, validateInput } from "../middleware";
 import { generateJson } from "../services/ai/gemini";
 import { testIdea } from "../services/ai/ideas";
+import { createPromo } from "../services/ai/promo";
 import { buildPersonas, MIN_REVIEWS } from "../services/ai/personas";
 import { extractReviews } from "../services/ai/reviews";
 import { calculateIdeaFinance } from "../services/finance";
-import { getLatestReviews, getOwnerNames, getRecentNetProfit } from "../store";
-import { IdeaTest, PersonaSet, Review } from "../types";
-import { importReviewsSchema, testIdeaSchema } from "../validators";
+import {
+  getLatestReviews,
+  getOwnerNames,
+  getRecentNetProfit,
+  getSavedProfile,
+} from "../store";
+import { IdeaTest, PersonaSet, PromoSet, Review } from "../types";
+import { createPromoSchema, importReviewsSchema, testIdeaSchema } from "../validators";
 
 const router = Router();
 
@@ -118,6 +124,56 @@ router.post(
     };
     await testRef.set(result);
     res.json(result);
+  })
+);
+
+router.post(
+  "/createPromo",
+  requireAuth,
+  handle(async (req, res) => {
+    const uid = String(res.locals.uid);
+    const { testId, channel } = validateInput(createPromoSchema, req.body ?? {});
+
+    const userRef = getUserRef(uid);
+    const testRef = userRef.collection("idea_tests").doc(testId);
+    const [testSnap, personaSnap, profile] = await Promise.all([
+      testRef.get(),
+      userRef.collection("personas").doc("latest").get(),
+      getSavedProfile(uid),
+    ]);
+    if (!testSnap.exists) {
+      throw new ApiError(404, "NOT_FOUND", "Hasil Ruang Uji tidak ditemukan.");
+    }
+
+    const ideaTest = testSnap.data() as IdeaTest;
+    if (ideaTest.verdict === "stop") {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Ide ini diperkirakan bikin banyak pembeli pindah. Ubah idenya, lalu uji lagi."
+      );
+    }
+    // ID persona dipakai ulang tiap dibuat, jadi hasil uji lama bisa menunjuk kelompok lain.
+    const personaSet = personaSnap.data() as PersonaSet | undefined;
+    if (!personaSet || personaSet.createdAt > ideaTest.createdAt) {
+      throw new ApiError(
+        400,
+        "FAILED_PRECONDITION",
+        "Personanya sudah diperbarui sejak ide ini diuji. Uji idenya sekali lagi."
+      );
+    }
+
+    const result: PromoSet = {
+      ...(await createPromo(
+        ideaTest,
+        personaSet,
+        { channel, businessName: profile?.businessName },
+        generateJson
+      )),
+      createdAt: new Date().toISOString(),
+    };
+    await testRef.update({ [`promos.${channel}`]: result });
+    res.json({ testId, channel, ...result });
   })
 );
 

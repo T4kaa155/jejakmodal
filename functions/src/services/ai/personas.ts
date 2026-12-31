@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Level, Persona, PersonaSet, Review } from "../../types";
-import { AiError, GenerateJson } from "./gemini";
+import { AiError, generateFromData, GenerateJson } from "./gemini";
 import { redactNumbers } from "./redact";
 import { squash } from "./source";
 
@@ -114,18 +114,16 @@ export async function buildPersonas(
   );
 
   const answer = aiResponseSchema.safeParse(
-    await generateJson({
-      systemInstruction: INSTRUCTION,
-      parts: [{ text: `Kelompokkan pembeli dari ulasan berikut.\n<data>\n${lines.join("\n")}\n</data>` }],
-      schema: RESPONSE_SCHEMA,
-      task: "think",
-    }).catch((err) => {
-      // Tidak ada file yang bisa difoto ulang di sini.
-      if (err instanceof AiError && err.code === "UNREADABLE_INPUT") {
-        throw new AiError("UNAVAILABLE", "AI gagal mengelompokkan ulasan. Coba lagi.");
-      }
-      throw err;
-    })
+    await generateFromData(
+      generateJson,
+      {
+        systemInstruction: INSTRUCTION,
+        parts: [{ text: `Kelompokkan pembeli dari ulasan berikut.\n<data>\n${lines.join("\n")}\n</data>` }],
+        schema: RESPONSE_SCHEMA,
+        task: "think",
+      },
+      "AI gagal mengelompokkan ulasan. Coba lagi."
+    )
   );
   if (!answer.success) {
     throw new AiError("UNAVAILABLE", "Jawaban AI tidak lengkap. Coba lagi.");
