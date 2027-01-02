@@ -18,6 +18,11 @@ export const MAX_SCORE = {
   repayment: 20,
 };
 
+export function getCategoryLabel(totalScore: number): ReadinessScore["categoryLabel"] {
+  if (totalScore >= 75) return "Siap Ajukan";
+  return totalScore >= 50 ? "Perlu Perbaikan" : "Belum Siap";
+}
+
 type ResolvedLoanTarget = {
   targetPlafond: number;
   targetTenorMonths: number;
@@ -201,17 +206,10 @@ export function calculateReadinessScore(
     breakdown.legality +
     breakdown.repayment;
 
-  let categoryLabel: ReadinessScore["categoryLabel"] = "Belum Siap";
-  if (totalScore >= 75) {
-    categoryLabel = "Siap Ajukan";
-  } else if (totalScore >= 50) {
-    categoryLabel = "Perlu Perbaikan";
-  }
-
   return {
     totalScore,
     breakdown,
-    categoryLabel,
+    categoryLabel: getCategoryLabel(totalScore),
     loanTarget: resolvedTarget,
     calculatedAt: new Date().toISOString(),
   };

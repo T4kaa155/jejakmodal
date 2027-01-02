@@ -7,7 +7,7 @@ Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
 - **Project Firebase:** `jejakmodal-mvp` (Auth & Firestore online, paket Spark)
 - **Format Data:** `application/json` (`Content-Type: application/json`)
 - **CORS:** Aktif untuk semua origin (siap dipakai web maupun mobile)
-- **Autentikasi:** Wajib login lewat **Firebase Authentication**, lalu kirim ID Token di header pada setiap request (kecuali `/health`):
+- **Autentikasi:** Wajib login lewat **Firebase Authentication**, lalu kirim ID Token di header pada setiap request (kecuali `/health` dan `/public/landing`):
   ```http
   Authorization: Bearer FIREBASE_ID_TOKEN
   ```
@@ -40,6 +40,32 @@ Dokumen acuan integrasi untuk **Frontend (Fawwaz)** dan **AI (Amir)**.
     "timestamp": "2026-12-29T04:44:00.000Z"
   }
   ```
+
+### Isi Landing Page (Tanpa Login) *(Endpoint ke-19, 2 Jan 2027)*
+- **`GET /public/landing`** mengirim teks landing page dan contoh skor. Bentuknya sama dengan tipe `LandingData` di `functions/src/types.ts`.
+  ```json
+  {
+    "brandName": "JejakModal",
+    "tagline": "Rapikan catatan usaha. Pahami kesiapan modal.",
+    "hero": { "subtitle": "…", "primaryCtaLabel": "Mulai Sekarang", "secondaryCtaLabel": "…", "stallSignText": "JejakModal", "floatingBadges": ["…", "…"] },
+    "problems": [{ "title": "…", "description": "…" }],
+    "pillars": [{ "step": 1, "title": "Kumpulkan", "description": "…" }],
+    "steps": [{ "step": 1, "title": "Kumpulkan bukti", "description": "…" }],
+    "featuredHighlight": { "title": "…", "description": "…" },
+    "highlights": [{ "title": "…", "description": "…" }],
+    "faqs": [{ "question": "…", "answer": "…" }],
+    "disclaimer": "…",
+    "scorePreview": {
+      "totalScore": 79, "categoryLabel": "Siap Ajukan", "isLiveDemoSnapshot": false,
+      "targetPlafond": null, "targetTenorMonths": null,
+      "factors": [{ "key": "stability", "label": "Stabilitas Omzet", "score": 17, "maxScore": 20 }]
+    },
+    "endpoints": { "health": "/health", "dashboard": "/getDashboardSummary", "simulateKur": "/simulateKur", "deleteAccountData": "/deleteAccountData" },
+    "updatedAt": "2027-01-02T00:00:00.000Z"
+  }
+  ```
+- Isinya tetap, ditulis di `functions/src/services/landing.ts`, dan **tidak pernah membaca data pengguna**. Skornya angka contoh, jadi `isLiveDemoSnapshot` selalu `false`.
+- `featuredHighlight` adalah fitur pertama dan `highlights` fitur lainnya. Jumlah `problems` (3), `steps` (4), dan `highlights` (6) mengikuti gambar di landing page. Kalau jumlahnya diubah, frontend memakai teks bawaannya sendiri untuk bagian itu.
 
 ---
 

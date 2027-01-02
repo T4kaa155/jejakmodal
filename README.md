@@ -14,6 +14,7 @@ API untuk JejakModal: mencatat transaksi UMKM, menghitung skor kesiapan modal, d
 | `routes/transactions.ts` | Baca nota, chat WA, dan QRIS, lalu simpan dan ubah transaksi |
 | `routes/finance.ts` | Dashboard, skor, dan simulasi KUR |
 | `routes/customers.ts` | Ulasan, persona, Ruang Uji, pembuat promo, dan Uji Nyata |
+| `routes/landing.ts` | Isi landing page, tanpa login |
 | `services/` | Perhitungan uang dan skor, tanpa akses database |
 | `services/ai/` | Semua yang memakai Gemini |
 | `store.ts` | Baca dan tulis Firestore yang dipakai banyak endpoint |

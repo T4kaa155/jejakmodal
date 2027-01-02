@@ -298,3 +298,45 @@ export interface PromoSet {
   warnings: string[];
   createdAt: string;
 }
+
+export interface LandingScoreFactor {
+  key: keyof ScoreBreakdown;
+  label: string;
+  score: number;
+  maxScore: number;
+}
+
+/** Isi landing page. Bentuknya dipakai frontend, jadi ubah di kedua repo. */
+export interface LandingData {
+  brandName: string;
+  tagline: string;
+  hero: {
+    subtitle: string;
+    primaryCtaLabel: string;
+    secondaryCtaLabel: string;
+    stallSignText: string;
+    floatingBadges: string[];
+  };
+  problems: Array<{ title: string; description: string }>;
+  pillars: Array<{ step: number; title: string; description: string }>;
+  steps: Array<{ step: number; title: string; description: string }>;
+  featuredHighlight: { title: string; description: string };
+  highlights: Array<{ title: string; description: string }>;
+  faqs: Array<{ question: string; answer: string }>;
+  disclaimer: string;
+  scorePreview: {
+    totalScore: number;
+    categoryLabel: ReadinessScore["categoryLabel"];
+    isLiveDemoSnapshot: boolean;
+    targetPlafond: number | null;
+    targetTenorMonths: number | null;
+    factors: LandingScoreFactor[];
+  };
+  endpoints: {
+    health: string;
+    dashboard: string;
+    simulateKur: string;
+    deleteAccountData: string;
+  };
+  updatedAt: string;
+}

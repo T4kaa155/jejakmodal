@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { NextFunction, Request, Response, Router } from "express";
 import customersRouter from "./routes/customers";
 import financeRouter from "./routes/finance";
+import landingRouter from "./routes/landing";
 import profileRouter from "./routes/profile";
 import { handleError } from "./errors";
 import transactionsRouter from "./routes/transactions";
@@ -20,7 +21,7 @@ router.get(["/", "/health"], (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
   });
 });
-router.use(profileRouter, transactionsRouter, financeRouter, customersRouter);
+router.use(landingRouter, profileRouter, transactionsRouter, financeRouter, customersRouter);
 
 app.use("/", router);
 app.use("/api", router);
